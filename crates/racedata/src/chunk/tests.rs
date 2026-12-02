@@ -390,6 +390,20 @@ fn catalog_ids_are_unique_and_types_have_unique_bytes() {
             "id {} twice",
             channel.id
         );
+        // names are what the UI and exports show: unique, lowercase snake case
+        assert!(
+            CATALOG[..i].iter().all(|other| other.name != channel.name),
+            "name {} twice",
+            channel.name
+        );
+        assert!(
+            channel
+                .name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c == '_'),
+            "name {} isn't lowercase snake case",
+            channel.name
+        );
         assert_eq!(lookup(channel.id), Some(channel));
     }
     let types: [ColumnType; 7] = [
@@ -411,7 +425,7 @@ fn catalog_ids_are_unique_and_types_have_unique_bytes() {
 #[test]
 fn catalog_ids_never_change() {
     // ids are written to disk: changing one breaks every stored chunk and every export
-    let pinned: [(u16, &str); 16] = [
+    let pinned: [(u16, &str); 20] = [
         (1, "time"),
         (2, "lap_dist"),
         (3, "lap_dist_pct"),
@@ -422,6 +436,10 @@ fn catalog_ids_never_change() {
         (8, "gear"),
         (9, "rpm"),
         (10, "drs"),
+        (11, "clutch"),
+        (12, "throttle_car"),
+        (13, "brake_car"),
+        (14, "clutch_car"),
         (20, "lat"),
         (21, "lon"),
         (22, "alt"),

@@ -69,6 +69,10 @@ pub const STEERING: u16 = 7;
 pub const GEAR: u16 = 8;
 pub const RPM: u16 = 9;
 pub const DRS: u16 = 10;
+pub const CLUTCH: u16 = 11;
+pub const THROTTLE_CAR: u16 = 12;
+pub const BRAKE_CAR: u16 = 13;
+pub const CLUTCH_CAR: u16 = 14;
 pub const LAT: u16 = 20;
 pub const LON: u16 = 21;
 pub const ALT: u16 = 22;
@@ -81,12 +85,36 @@ pub const CATALOG: &[Channel] = &[
     channel(LAP_DIST, "lap_dist", ColumnType::F32, "m"),
     channel(LAP_DIST_PCT, "lap_dist_pct", ColumnType::F32, "0..1"),
     channel(SPEED, "speed", ColumnType::F32, "m/s"),
-    channel(THROTTLE, "throttle", ColumnType::F32, "0..1"),
-    channel(BRAKE, "brake", ColumnType::F32, "0..1"),
+    channel(
+        THROTTLE,
+        "throttle",
+        ColumnType::F32,
+        "0..1, driver's pedal",
+    ),
+    channel(BRAKE, "brake", ColumnType::F32, "0..1, driver's pedal"),
     channel(STEERING, "steering", ColumnType::F32, "rad"),
     channel(GEAR, "gear", ColumnType::I8, "-1 reverse, 0 neutral"),
     channel(RPM, "rpm", ColumnType::F32, "rpm"),
     channel(DRS, "drs", ColumnType::U8, "source value"),
+    channel(CLUTCH, "clutch", ColumnType::F32, "0 released .. 1 pressed"),
+    channel(
+        THROTTLE_CAR,
+        "throttle_car",
+        ColumnType::F32,
+        "0..1, what the car got",
+    ),
+    channel(
+        BRAKE_CAR,
+        "brake_car",
+        ColumnType::F32,
+        "0..1, what the car got",
+    ),
+    channel(
+        CLUTCH_CAR,
+        "clutch_car",
+        ColumnType::F32,
+        "0 released .. 1 pressed, what the car got",
+    ),
     // f64: f32 rounds to ~0.5 m at Spa's latitude, too coarse next to a 2 m racing line gap
     channel(LAT, "lat", ColumnType::F64, "degrees"),
     channel(LON, "lon", ColumnType::F64, "degrees"),

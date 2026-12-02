@@ -20,7 +20,7 @@ If none: it waits. Examples that wait for now: group commit, `Mutex` vs `RwLock`
 | # | Milestone | Done when | Status |
 |---|---|---|---|
 | 0 | The store | WAL, memtables, flush, SSTables, manifest, recovery, merge iterator, bulk load | Done (Nov 16) |
-| 1 | First demo | My W13 lap at Spa against Verstappen's 2023 lap, map + delta + speed / throttle / brake, on screen | Next |
+| 1 | First demo | My W13 lap at Spa against Verstappen's 2023 lap on the v1 comparison screen (PRODUCT.md): map with both cars, delta, speed, throttle, brake, gear, RPM, steering, inputs widget, shared cursor, sector times | In progress: steps 1-3 done (Dec 2) |
 | 2 | Sharing | A friend exports a session, I import it, we compare | |
 | 3 | Store depth | Leveled compaction + its thread, `kill -9` crash tests, property tests | |
 | 4 | Ship to friends | Windows build + CI, installer, `.ibt` folder picker, session list | |
@@ -31,11 +31,11 @@ If none: it waits. Examples that wait for now: group commit, `Mutex` vs `RwLock`
 | Step | What | Doc |
 |---|---|---|
 | 1 | Value encoding: column chunks, the channel catalog (Rust). Done Nov 17 | [CHUNK.md](CHUNK.md) |
-| 2 | `.ibt` reader (Rust): own car only, laps, sectors (done Nov 17). Workspace split into `lsm-kv` + `racedata` (Nov 18). Then chunks + import | [IBT.md](IBT.md), [TRACKS.md](TRACKS.md) |
+| 2 | `.ibt` reader (Rust): own car only, laps, sectors (done Nov 17). Workspace split into `lsm-kv` + `racedata` (Nov 18). Import done Dec 2 | [IBT.md](IBT.md), [TRACKS.md](TRACKS.md), [IMPORT.md](IMPORT.md) |
 | 3 | `scan(start, end)`. Done Nov 22 | [SCAN.md](SCAN.md) |
 | 4 | OpenF1 fetch for one race, with a cache cap. Lap distance computed at ingest | [PRODUCT.md](PRODUCT.md) |
 | 5 | Lap processing: both laps on a distance grid, delta, sector times. Python prototype first, then in the app | [PRODUCT.md](PRODUCT.md) |
-| 6 | Minimal UI (Tauri + uPlot): pick two laps, map, delta trace, 3 channels | [PRODUCT.md](PRODUCT.md) |
+| 6 | UI (Tauri + uPlot): the v1 comparison screen | [PRODUCT.md](PRODUCT.md) |
 
 ## Milestones 2-4, rough order
 

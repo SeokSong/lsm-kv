@@ -13,8 +13,8 @@ mod error;
 use lsm_kv::wal::MAX_VALUE_LEN;
 
 pub use catalog::{
-    ALT, BRAKE, CATALOG, Channel, ColumnType, DRS, GEAR, LAP_DIST, LAP_DIST_PCT, LAT, LON, RPM,
-    SPEED, STEERING, THROTTLE, TIME, X, Y, Z, lookup,
+    ALT, BRAKE, BRAKE_CAR, CATALOG, CLUTCH, CLUTCH_CAR, Channel, ColumnType, DRS, GEAR, LAP_DIST,
+    LAP_DIST_PCT, LAT, LON, RPM, SPEED, STEERING, THROTTLE, THROTTLE_CAR, TIME, X, Y, Z, lookup,
 };
 pub use error::ChunkError;
 

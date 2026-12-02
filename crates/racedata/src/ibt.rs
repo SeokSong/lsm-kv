@@ -30,4 +30,6 @@ impl From<std::io::Error> for IbtError {
 }
 
 #[cfg(test)]
+pub(crate) mod test_file;
+#[cfg(test)]
 mod tests;

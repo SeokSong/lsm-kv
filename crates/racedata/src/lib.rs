@@ -3,4 +3,6 @@
 // the store itself (crates/lsm-kv) knows nothing about any of it
 pub mod chunk;
 pub mod ibt;
+pub mod import;
+pub mod keys;
 pub mod track;
