@@ -1,3 +1,4 @@
+use super::test_file::{self, SESSION_INFO, TestChannel};
 use super::*;
 use crate::track::{self, SectorSource};
 use std::path::{Path, PathBuf};
@@ -12,40 +13,6 @@ struct Row {
     pit: bool,
 }
 
-const SESSION_INFO: &str = "---
-WeekendInfo:
- TrackName: spa 2024 up
- TrackID: 523
- TrackLength: 6.9293 km
- TrackDisplayName: Circuit de Spa-Francorchamps
- TrackConfigName: Grand Prix
-DriverInfo:
- DriverCarIdx: 1
- DriverUserID: 4242
- Drivers:
- - CarIdx: 0
-   UserName: Somebody Else
-   UserID: 999
-   CarScreenName: Ford Mustang GT3
-   CarID: 185
- - CarIdx: 1
-   UserName: Me: The Driver
-   UserID: 4242
-   CarScreenName: Mercedes-AMG W13 E Performance
-   CarID: 172
-SplitTimeInfo:
- Sectors:
- - SectorNum: 0
-   SectorStartPct: 0.000000
- - SectorNum: 1
-   SectorStartPct: 0.313076
- - SectorNum: 2
-   SectorStartPct: 0.522864
- - SectorNum: 3
-   SectorStartPct: 0.723114
-...
-";
-
 // channels: SessionTime double, Lap int, LapDistPct float, IsOnTrack bool, OnPitRoad bool,
 // and LapCurrentLapTime float when a lap clock is given (one value per row)
 fn ibt_bytes(rows: &[Row], session_info: &str) -> Vec<u8> {
@@ -53,54 +20,31 @@ fn ibt_bytes(rows: &[Row], session_info: &str) -> Vec<u8> {
 }
 
 fn ibt_bytes_with_clock(rows: &[Row], session_info: &str, clock: Option<&[f32]>) -> Vec<u8> {
-    let mut vars: Vec<(&str, i32, i32)> = vec![
-        ("SessionTime", 5, 0),
-        ("Lap", 2, 8),
-        ("LapDistPct", 4, 12),
-        ("IsOnTrack", 1, 16),
-        ("OnPitRoad", 1, 17),
+    let column = |value: fn(&Row) -> f64| -> Vec<f64> { rows.iter().map(value).collect() };
+    let mut channels: Vec<TestChannel> = vec![
+        TestChannel::new("SessionTime", VarType::Double, column(|row| row.time)),
+        TestChannel::new("Lap", VarType::Int, column(|row| row.lap as f64)),
+        TestChannel::new("LapDistPct", VarType::Float, column(|row| row.pct as f64)),
+        TestChannel::new(
+            "IsOnTrack",
+            VarType::Bool,
+            column(|row| row.on_track as u8 as f64),
+        ),
+        TestChannel::new(
+            "OnPitRoad",
+            VarType::Bool,
+            column(|row| row.pit as u8 as f64),
+        ),
     ];
-    if clock.is_some() {
-        vars.push(("LapCurrentLapTime", 4, 18));
+    if let Some(clock) = clock {
+        let values: Vec<f64> = clock.iter().map(|value| *value as f64).collect();
+        channels.push(TestChannel::new(
+            "LapCurrentLapTime",
+            VarType::Float,
+            values,
+        ));
     }
-    let row_len: i32 = if clock.is_some() { 22 } else { 18 };
-    let var_offset: i32 = 144;
-    let info_offset: i32 = var_offset + 144 * vars.len() as i32;
-    let info: &[u8] = session_info.as_bytes();
-    let first_row: i32 = info_offset + info.len() as i32;
-
-    let mut out: Vec<u8> = vec![0; first_row as usize];
-    let mut put = |at: usize, bytes: &[u8]| out[at..at + bytes.len()].copy_from_slice(bytes);
-    put(0, &2i32.to_le_bytes());
-    put(8, &60i32.to_le_bytes());
-    put(16, &(info.len() as i32).to_le_bytes());
-    put(20, &info_offset.to_le_bytes());
-    put(24, &(vars.len() as i32).to_le_bytes());
-    put(28, &var_offset.to_le_bytes());
-    put(32, &1i32.to_le_bytes());
-    put(36, &row_len.to_le_bytes());
-    put(52, &first_row.to_le_bytes());
-    put(112, &1_794_869_519i64.to_le_bytes());
-    put(140, &(rows.len() as i32).to_le_bytes());
-    for (i, (name, code, offset)) in vars.iter().enumerate() {
-        let at: usize = var_offset as usize + i * 144;
-        put(at, &code.to_le_bytes());
-        put(at + 4, &offset.to_le_bytes());
-        put(at + 8, &1i32.to_le_bytes());
-        put(at + 16, name.as_bytes());
-    }
-    put(info_offset as usize, info);
-    for (i, row) in rows.iter().enumerate() {
-        out.extend_from_slice(&row.time.to_le_bytes());
-        out.extend_from_slice(&row.lap.to_le_bytes());
-        out.extend_from_slice(&row.pct.to_le_bytes());
-        out.push(row.on_track as u8);
-        out.push(row.pit as u8);
-        if let Some(clock) = clock {
-            out.extend_from_slice(&clock[i].to_le_bytes());
-        }
-    }
-    out
+    test_file::ibt_bytes(&channels, session_info)
 }
 
 // constant speed: one lap takes lap_seconds, sampled at 60 Hz, starting at start_pct of lap 0
@@ -214,6 +158,7 @@ fn session_info_is_the_own_car_only() {
     assert_eq!(info.car, "Mercedes-AMG W13 E Performance");
     assert_eq!(info.car_id, 172);
     assert_eq!(info.iracing_splits, vec![0.0, 0.313076, 0.522864, 0.723114]);
+    assert_eq!(info.driver_name, "Me: The Driver");
 }
 
 #[test]

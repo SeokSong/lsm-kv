@@ -36,18 +36,24 @@ sample(c,i) = start(c) + i x w(c)
 
 `crates/racedata/src/chunk/catalog.rs`. Ids are part of the format: never change or reuse one.
 
+- 11-14 added Dec 2 with the .ibt import: the driver's pedals and what the car got are both stored ([IMPORT.md](IMPORT.md), I3)
+
 | Id | Column | Type | Unit |
 |---|---|---|---|
 | 1 | time | u32 | us since chunk start |
 | 2 | lap_dist | f32 | m |
 | 3 | lap_dist_pct | f32 | 0..1 |
 | 4 | speed | f32 | m/s |
-| 5 | throttle | f32 | 0..1 |
-| 6 | brake | f32 | 0..1 |
+| 5 | throttle | f32 | 0..1, the driver's pedal |
+| 6 | brake | f32 | 0..1, the driver's pedal |
 | 7 | steering | f32 | rad |
 | 8 | gear | i8 | -1 reverse, 0 neutral |
 | 9 | rpm | f32 | rpm |
 | 10 | drs | u8 | source value |
+| 11 | clutch | f32 | 0 released .. 1 pressed |
+| 12 | throttle_car | f32 | 0..1, what the car got |
+| 13 | brake_car | f32 | 0..1, what the car got |
+| 14 | clutch_car | f32 | 0 released .. 1 pressed, what the car got |
 | 20 | lat | f64 | degrees |
 | 21 | lon | f64 | degrees |
 | 22 | alt | f32 | m |

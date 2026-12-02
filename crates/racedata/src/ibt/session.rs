@@ -25,6 +25,8 @@ pub struct SessionInfo {
     // where iRacing's sectors start, as lap fractions, the first is 0
     pub iracing_splits: Vec<f64>,
     pub tick_rate: u32,
+    // the user's own display name (UserName). stored so a friend who imports the session sees a name
+    pub driver_name: String,
 }
 
 impl SessionInfo {
@@ -84,6 +86,7 @@ impl SessionInfo {
                 .unwrap_or(0),
             iracing_splits,
             tick_rate: file.tick_rate,
+            driver_name: own_car.str("UserName").unwrap_or_default().to_string(),
         })
     }
 }

@@ -85,7 +85,8 @@ Cargo workspace, two crates (split Nov 18):
 | Bloom filter | Per-SSTable bit array that says "definitely not here" to skip disk reads | Done: 6 bits/key, stable hash, own CRC | [BLOOM_FILTER.md](BLOOM_FILTER.md) |
 | Flush | Writes a full memtable to a new SSTable | Done: four steps on a background thread, retries with growing wait, backpressure, crash tested at each step | [FLUSH.md](FLUSH.md) |
 | Product | Windows app, lsm-kv embedded, iRacing + OpenF1 data, sharing by file | Decided (Nov 16) | [PRODUCT.md](PRODUCT.md) |
-| .ibt reader | Reads iRacing telemetry files, keeps only the user's car, splits laps, times laps and sectors | Reader done (Nov 17): lap times match iRacing to 0.5 ms. Chunks + import next | [IBT.md](IBT.md) |
+| .ibt reader | Reads iRacing telemetry files, keeps only the user's car, splits laps, times laps and sectors | Reader done (Nov 17): lap times match iRacing to 0.5 ms | [IBT.md](IBT.md) |
+| .ibt import | Cuts every lap into column chunks by sector, keys them, writes telemetry + position + session metadata in one bulk load | Done (Dec 2): 56 tests, ~2-3 MB per session, same file twice refused | [IMPORT.md](IMPORT.md) |
 | Tracks | Which tracks match across sources, official F1 sector lines | Spa + Red Bull Ring (Nov 17) | [TRACKS.md](TRACKS.md) |
 | Column chunks | The value format: samples as columns, self describing, channel catalog | Done (Nov 17): 15 tests | [CHUNK.md](CHUNK.md) |
 | Bulk load | Loads a finished session straight into SSTables, one seq, all or nothing, refuses overlaps | Done (PR 4e): 19 tests, ~25x faster than puts in the container | [BULK_LOAD.md](BULK_LOAD.md) |
@@ -124,10 +125,10 @@ Cargo workspace, two crates (split Nov 18):
     - `.ibt` reader, track table with official F1 sector lines
     - Workspace split: `crates/lsm-kv` (the database) and `crates/racedata` (everything about racing)
     - `Store::scan(start, end)`: newest value per key across every layer, tombstones hidden, SSTables outside the range skipped
-    - 244 unit tests, CI on Linux and macOS
+    - `.ibt` import: laps cut into chunks by sector, keys, TOML session metadata, one bulk load (`examples/import.rs` runs it on real files)
+    - 299 unit tests (210 store, 89 racedata), CI on Linux and macOS
     - Benchmarks on Mac: crc32fast is 3-4x faster than crc32c, fsync is ~99.9% of a put (~3 ms, ~350 appends/s), memtable get allocation costs nothing measurable (copy ~0.2 us per 2 KB), a full 32 MiB SSTable flush takes ~40 ms, bloom makes missing-key gets ~9x faster
 - Next ([ROADMAP.md](ROADMAP.md))
-    - `.ibt` import: chunks, keys, session metadata, bulk load
     - OpenF1 fetch, lap processing (Python prototype first), UI
     - Later: export, Windows support, compaction core (4c) and thread (4d)
 

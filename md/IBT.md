@@ -1,6 +1,6 @@
 # iRacing .ibt files
 
-**Status:** Rust reader done (Nov 17): `crates/racedata/src/ibt/`, 15 tests (2 on the real files). Lap times match iRacing's to 0.5 ms. Cutting into chunks and importing: next PR.
+**Status:** Rust reader done (Nov 17): `crates/racedata/src/ibt/`, 15 tests (2 on the real files). Lap times match iRacing's to 0.5 ms. Import into the store: done Dec 2 ([IMPORT.md](IMPORT.md)). Tests write synthetic files with `src/ibt/test_file.rs` (any channels, real layout).
 
 ## Where they come from
 
@@ -102,6 +102,7 @@ Laps, from what the real files show:
 - `--yaml`: the session info
 - `--samples N`: N rows spread over the file, the channels above
 - `cargo run -p racedata --example ibt_laps -- crates/racedata/data/<file>.ibt`: the Rust reader's view, every lap with sector times by the key sectors and by iRacing's splits
+- `cargo run -p racedata --example import -- <store dir> crates/racedata/data/*.ibt`: imports the files into a store, then reads each fastest lap back ([IMPORT.md](IMPORT.md))
 - `--laps` on the inspector: rows, first / last lap fraction, pit road rows per lap, and every lap change
 
 ## Open questions
