@@ -115,6 +115,23 @@ Scope rule: v1 shows **what each driver did** at every point of the lap, side by
 | Tyres, wheel slip, ride height | Car setup detail, and not in F1 data |
 | Video, theoretical best lap, corner-by-corner reports, coaching hints | Out of scope: the tool shows data, it doesn't analyse it for the driver |
 | Comparing three or more laps | Two is the comparison |
+| Track use and curbs (see below) | Planned for the Tauri app, not the prototype |
+
+### Track use and curbs (for the Tauri app, decided Dec 3)
+
+What the driver wants to see: how much of the track width a car used, and how much curb. Two questions, two sources:
+
+| Question | Source | Notes |
+|---|---|---|
+| Where a car was on a curb, grass, gravel | iRacing's `PlayerTrackSurfaceMaterial`, already in every `.ibt` (60 Hz) | Exact and free. The surface under the car as a whole, not per wheel: "on the curb", not "two wheels on". Not in F1 data |
+| How much of the track width was used | OpenStreetMap track edges (leaning this way) | Distance from the line to each edge. Needs OSM's coordinates fitted to iRacing's, the same shape fit as the F1 sector lines (TRACKS.md), so one fit could serve both |
+
+Measured Dec 3 (`PlayerTrackSurfaceMaterial`, iRacing's `irsdk_TrkSurf` values):
+- Values seen: 1 / 4 asphalt, 5 concrete, 9 / 10 paint (the edge lines), 11-14 rumble strips (curbs), 24 gravel, 26 grasscrete
+- W13 lap 2 at Spa: 98 rows (1.6 s) on curbs, 108 rows (1.8 s) in gravel, the gravel at ~0.68 of the lap: the same spot as its 52 km/h moment
+- Every file has it, so storing it is one more catalog channel (u8) in the import. Decide with the Tauri map work: it changes the import, and existing stores would need a re-import
+
+Open for then: which OSM tags carry the edges and curbs per circuit (coverage varies), and how the app gets them (fetch once per track, cache, or ship with the track table)
 
 ### Limits of the data to know about
 
