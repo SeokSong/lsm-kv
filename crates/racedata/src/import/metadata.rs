@@ -40,6 +40,7 @@ pub struct LapMeta {
     pub lap_time: Option<f64>,
     pub key_sector_times: Option<Vec<f64>>,
     pub iracing_split_times: Option<Vec<f64>>,
+    pub start_time: Option<f64>,
 }
 
 // why a stored value isn't readable metadata

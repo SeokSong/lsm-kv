@@ -165,6 +165,7 @@ fn session_meta(
             lap_time: if lap.complete { lap.lap_time() } else { None },
             key_sector_times: sector_times(channels, lap, &key.lines),
             iracing_split_times: sector_times(channels, lap, iracing_lines),
+            start_time: lap.start_time,
         })
         .collect();
 

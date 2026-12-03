@@ -10,6 +10,7 @@ fn complete_lap(number: u16) -> LapMeta {
         lap_time: Some(124.773),
         key_sector_times: Some(vec![35.221, 57.923, 31.629]),
         iracing_split_times: Some(vec![34.366, 30.042, 28.571, 31.794]),
+        start_time: Some(152.317),
     }
 }
 
@@ -21,6 +22,7 @@ fn incomplete_lap(number: u16) -> LapMeta {
         lap_time: None,
         key_sector_times: None,
         iracing_split_times: None,
+        start_time: None,
     }
 }
 
@@ -87,6 +89,7 @@ fn an_incomplete_lap_has_no_time_lines() {
     assert!(!toml.contains("lap_time"), "{toml}");
     assert!(!toml.contains("key_sector_times"), "{toml}");
     assert!(!toml.contains("iracing_split_times"), "{toml}");
+    assert!(!toml.contains("start_time"), "{toml}");
 }
 
 #[test]
@@ -117,6 +120,7 @@ pit_lap = false
 lap_time = 124.773                 # complete laps only
 key_sector_times = [35.221, 57.923, 31.629]
 iracing_split_times = [34.366, 30.042, 28.571, 31.794]
+start_time = 152.317               # session seconds at the line
 "#;
     let meta: SessionMeta = SessionMeta::decode(example.as_bytes()).unwrap();
     let mut expected: SessionMeta = session(vec![complete_lap(2)]);
@@ -166,6 +170,7 @@ fn a_hundred_laps_fit_in_one_value() {
             lap_time: Some(long(124.0)),
             key_sector_times: Some(vec![long(35.0), long(57.0), long(31.0)]),
             iracing_split_times: Some(vec![long(34.0), long(30.0), long(28.0), long(31.0)]),
+            start_time: Some(long(3600.0)),
         })
         .collect();
     let bytes: Vec<u8> = session(laps).encode().unwrap();

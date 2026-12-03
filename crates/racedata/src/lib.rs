@@ -5,4 +5,5 @@ pub mod chunk;
 pub mod ibt;
 pub mod import;
 pub mod keys;
+pub mod read;
 pub mod track;

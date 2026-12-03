@@ -17,6 +17,8 @@ crc32fast = "1.5.5"
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.2.1"
 # dev
+# examples/export.rs writes laps as JSON for the python prototype
+serde_json = "1.0.154"
 crc32c = "0.6.9"
 criterion = "0.8.2"
 tempfile = "3.27.0"

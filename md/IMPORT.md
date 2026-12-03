@@ -123,10 +123,12 @@ pit_lap = false
 lap_time = 124.773                 # complete laps only
 key_sector_times = [35.221, 57.923, 31.629]
 iracing_split_times = [34.366, 30.042, 28.571, 31.794]
+start_time = 152.317               # session seconds at the line
 ```
 
 - `version`: bumped when a field changes meaning. A reader refuses a version it doesn't know
-- Incomplete laps have no times (TOML leaves the fields out)
+- Incomplete laps have no lap or sector times (TOML leaves the fields out)
+- `start_time`: session seconds when the lap crossed the line. There whenever the lap started at the line, also on an incomplete lap. The reader turns sample times into seconds since it (added Dec 2, still version 1: optional, older values decode with none)
 - The app's first read when opening a comparison: which laps exist, which is fastest (SCAN.md)
 
 ## Errors
@@ -175,4 +177,4 @@ Synthetic files come from `src/ibt/test_file.rs` (any channels, every value a kn
 
 ## See also
 
-[IBT.md](IBT.md) · [CHUNK.md](CHUNK.md) · [TRACKS.md](TRACKS.md) · [BULK_LOAD.md](BULK_LOAD.md) · [SCAN.md](SCAN.md) · [DESIGN.md](DESIGN.md)
+[IBT.md](IBT.md) · [CHUNK.md](CHUNK.md) · [TRACKS.md](TRACKS.md) · [BULK_LOAD.md](BULK_LOAD.md) · [SCAN.md](SCAN.md) · [READ.md](READ.md) · [DESIGN.md](DESIGN.md)
