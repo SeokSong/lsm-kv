@@ -25,11 +25,13 @@ They land in prototype/data/ (git ignored).
 
 - Lap A is "me". The delta is B - A: above 0, A is ahead
 - Move the mouse over the charts or the map: one cursor across everything
+- Tabs at the top: Full lap, S1, S2, S3. A sector tab shows only that sector: the charts, and the map (with the corner speeds A / B, each car's braking points, distance ticks, the start and end lines). The delta restarts at 0 at the sector start (the lap total stays, faint)
+- Play (bottom left, or space): a race from the start of the tab. Both cars leave together and each moves at its own recorded pace, so they separate where one is faster: two cursors on the charts, both cars on the map, each inputs widget at its own car. 0.5x by default, 0.25x to 2x. Pause keeps the race, Stop ends it (back to the mouse)
 - Drag on a chart to pan, scroll to zoom (every chart follows)
 - Shaded bands: a car stopped or went back there (dropped from the distance charts, still on the map)
 - Throttle and brake: solid = your pedal, dashed = what the car got (ABS, auto blip)
 - `--step 0.5`: a finer grid (default 1 m)
-- `--screenshot out.png --cursor 1500`: render to a file instead of opening a window
+- `--screenshot out.png --tab 2 --race 30`: render to a file instead of opening a window (`--cursor 3000` for a mouse position instead)
 
 ## Files
 
