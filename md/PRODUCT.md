@@ -119,7 +119,7 @@ Scope rule: v1 shows **what each driver did** at every point of the lap, side by
 
 ### Track use and curbs (for the Tauri app, decided Dec 3)
 
-What the driver wants to see: how much of the track width a car used, and how much curb. Two questions, two sources:
+What the driver wants to see: how much of the track width a car used, and how much curb. The map has to be drawn as the track (both edges), not a line, so you can tell whether a car is on the left or the right of the track (asked Dec 3 on the prototype: "I can't tell if the car is on the left side of the track or right"). Two questions, two sources:
 
 | Question | Source | Notes |
 |---|---|---|
