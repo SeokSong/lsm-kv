@@ -12,6 +12,7 @@ pub struct Track {
     pub openf1_circuit_key: Option<u32>,
     // where sector 2, 3, ... start, lap fractions. official F1 lines
     pub f1_sector_lines: Vec<f64>,
+    pub f1_lap_length_m: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -61,6 +62,12 @@ pub fn by_iracing_id(track_id: u32) -> Option<Track> {
     tracks()
         .into_iter()
         .find(|track| track.iracing_track_ids.contains(&track_id))
+}
+
+pub fn by_openf1_circuit(key: u32) -> Option<Track> {
+    tracks()
+        .into_iter()
+        .find(|track| track.openf1_circuit_key == Some(key))
 }
 
 // official F1 sectors on F1 tracks, iRacing's own splits everywhere else (DESIGN.md)

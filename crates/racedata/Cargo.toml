@@ -12,9 +12,10 @@ bench = false
 lsm-kv = { workspace = true }
 serde = { workspace = true }
 toml = { workspace = true }
+# OpenF1 sends JSON (md/OPENF1.md)
+serde_json = { workspace = true }
+ureq = { workspace = true }
 
 [dev-dependencies]
 # import tests open a store in a temporary directory
 tempfile = { workspace = true }
-# examples/export.rs: laps as JSON for prototype/
-serde_json = { workspace = true }

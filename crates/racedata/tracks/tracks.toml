@@ -13,10 +13,11 @@ iracing_track_ids = [523]
 openf1_circuit_key = 7
 # 2023 Belgian GP, session 9141, drivers 1 16 44, 125 laps, p10-p90 within +-0.001
 f1_sector_lines = [0.3231, 0.7244]
-
+f1_lap_length_m = 7004.0
 [[track]]
 name = "Red Bull Ring, Grand Prix"
 iracing_track_ids = [403]
 openf1_circuit_key = 19
 # 2023 Austrian GP, session 9118, drivers 1 16 44, 203 laps, p10-p90 within +-0.002
 f1_sector_lines = [0.2826, 0.6750]
+f1_lap_length_m = 4318.0
