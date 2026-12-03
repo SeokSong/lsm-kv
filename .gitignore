@@ -6,6 +6,7 @@ __pycache__/
 # laps exported for the python prototype: your name and session data, never commit
 /prototype/data/
 .venv/
+.pytest_cache/
 
 # private notes from chats, never committed
 /md-notes/

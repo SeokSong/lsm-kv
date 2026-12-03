@@ -44,6 +44,7 @@
 - `cargo run -p racedata --example export -- <store dir> <session id> <lap>`: writes `prototype/data/<session>-lap<n>.json`
 - JSON: `session` (the metadata), `lap`, `start_time`, `time`, `channels` `{ name: values }`, `position` `{ lat, lon, alt }`. ~1.6 MB for a 125 s lap
 - `prototype/data/` is git ignored: the files hold the driver's name
+- The prototype that reads them: [prototype/README.md](../prototype/README.md)
 
 ## See also
 
