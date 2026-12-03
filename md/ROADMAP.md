@@ -33,7 +33,7 @@ If none: it waits. Examples that wait for now: group commit, `Mutex` vs `RwLock`
 | 1 | Value encoding: column chunks, the channel catalog (Rust). Done Nov 17 | [CHUNK.md](CHUNK.md) |
 | 2 | `.ibt` reader (Rust): own car only, laps, sectors (done Nov 17). Workspace split into `lsm-kv` + `racedata` (Nov 18). Import done Dec 2 | [IBT.md](IBT.md), [TRACKS.md](TRACKS.md), [IMPORT.md](IMPORT.md) |
 | 3 | `scan(start, end)`. Done Nov 22 | [SCAN.md](SCAN.md) |
-| 4 | OpenF1 fetch for one race, with a cache cap. Lap distance computed at ingest | [PRODUCT.md](PRODUCT.md) |
+| 4 | OpenF1 fetch for one race, with a cache cap. Lap distance computed at ingest. Fetch + import done Dec 3 (any session, one driver at a time, two sector cuts) | [OPENF1.md](OPENF1.md) |
 | 5 | Lap processing: both laps on a distance grid, delta, sector times. Python prototype first, then in the app. Reading laps back + export done Dec 2. Python prototype of the v1 screen done Dec 3 (`prototype/`) | [PRODUCT.md](PRODUCT.md), [READ.md](READ.md) |
 | 6 | UI (Tauri + uPlot): the v1 comparison screen | [PRODUCT.md](PRODUCT.md) |
 

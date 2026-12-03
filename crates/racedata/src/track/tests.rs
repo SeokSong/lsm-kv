@@ -47,3 +47,37 @@ fn sector_of_a_lap_fraction() {
     assert_eq!(sectors.sector_of(0.7243), 2);
     assert_eq!(sectors.sector_of(0.9999), 3);
 }
+
+// ---------- OpenF1 (md/OPENF1.md): Claude's tests for step 1 ----------
+
+#[test]
+fn an_f1_track_is_found_by_its_openf1_circuit() {
+    let spa: Track = by_openf1_circuit(7).unwrap();
+    assert_eq!(spa.iracing_track_ids, vec![523]);
+    let ring: Track = by_openf1_circuit(19).unwrap();
+    assert_eq!(ring.iracing_track_ids, vec![403]);
+    assert_eq!(by_openf1_circuit(999), None);
+}
+
+#[test]
+fn f1_tracks_have_the_real_lap_length() {
+    // the official circuit lengths: an OpenF1 lap's distance is scaled to this
+    assert_eq!(by_openf1_circuit(7).unwrap().f1_lap_length_m, Some(7004.0));
+    assert_eq!(by_openf1_circuit(19).unwrap().f1_lap_length_m, Some(4318.0));
+}
+
+#[test]
+fn every_track_with_an_openf1_circuit_has_a_plausible_lap_length() {
+    for track in tracks() {
+        if track.openf1_circuit_key.is_some() {
+            let length: f64 = track
+                .f1_lap_length_m
+                .unwrap_or_else(|| panic!("{}: no f1_lap_length_m", track.name));
+            assert!(
+                (3000.0..8000.0).contains(&length),
+                "{}: {length}",
+                track.name
+            );
+        }
+    }
+}
