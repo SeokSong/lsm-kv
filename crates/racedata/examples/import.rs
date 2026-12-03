@@ -73,8 +73,8 @@ fn fastest(store: &Store, summary: &ImportSummary) {
         " lap: {}, lap time: {:.3}, lap chunks: {}, session chunks: {}, rows: {}",
         lap.number,
         lap.lap_time.unwrap(),
-        summary.chunks,
         entries.len(),
+        summary.chunks,
         rows
     );
 }

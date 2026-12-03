@@ -16,3 +16,5 @@ toml = { workspace = true }
 [dev-dependencies]
 # import tests open a store in a temporary directory
 tempfile = { workspace = true }
+# examples/export.rs: laps as JSON for prototype/
+serde_json = { workspace = true }

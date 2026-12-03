@@ -3,6 +3,9 @@
 # local telemetry files: big, and they hold other drivers names and ids. never commit
 /crates/racedata/data
 __pycache__/
+# laps exported for the python prototype: your name and session data, never commit
+/prototype/data/
+.venv/
 
 # private notes from chats, never committed
 /md-notes/

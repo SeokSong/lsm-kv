@@ -5,120 +5,15 @@ use crate::chunk::{
     BRAKE, BRAKE_CAR, CLUTCH, CLUTCH_CAR, Chunk, ColumnData, DRS, GEAR, LAT, SPEED, THROTTLE,
     THROTTLE_CAR,
 };
-use crate::ibt::VarType;
-use crate::ibt::test_file::{self, SESSION_INFO, START_DATE, TestChannel};
+use crate::ibt::test_file::{self, START_DATE};
 use crate::keys::{SIM_SESSION, lap_range};
 use lsm_kv::config::Config;
 use lsm_kv::store::KeyValue;
-use std::ops::Range;
 use std::path::PathBuf;
 use tempfile::TempDir;
 
 const SESSION: u32 = START_DATE as u32;
 const DRIVER: u32 = 4242;
-
-// ---------- a synthetic session ----------
-
-// 60 Hz at constant speed, 30 s laps, starting at 0.9 of lap 0:
-// lap 0 = the last 10% (incomplete), lap 1 = a full lap (complete), lap 2 = never finished
-fn rows() -> Vec<(f64, i32, f64)> {
-    let mut out: Vec<(f64, i32, f64)> = Vec::new();
-    for row in 0.. {
-        let time: f64 = 10.0 + row as f64 / 60.0;
-        let distance: f64 = 0.9 + (time - 10.0) / 30.0;
-        let lap: i32 = distance.floor() as i32;
-        if lap > 2 {
-            break;
-        }
-        // through f32 like the file stores it, so the cut sees the same fraction
-        out.push((time, lap, (distance - lap as f64) as f32 as f64));
-    }
-    out
-}
-
-// every channel of md/IMPORT.md "Channels". each a different function of the row, so a swapped
-// column shows up. leave_out drops channels by name (missing channel tests), off_track rows
-// are dropped by split_laps like a car off the track
-fn session_file(drs: bool, leave_out: &[&str], off_track: Range<usize>) -> Vec<u8> {
-    let rows: Vec<(f64, i32, f64)> = rows();
-    let by_row =
-        |value: &dyn Fn(usize) -> f64| -> Vec<f64> { (0..rows.len()).map(value).collect() };
-    let mut channels: Vec<TestChannel> = vec![
-        TestChannel::new("SessionTime", VarType::Double, by_row(&|r| rows[r].0)),
-        TestChannel::new("Lap", VarType::Int, by_row(&|r| rows[r].1 as f64)),
-        TestChannel::new("LapDistPct", VarType::Float, by_row(&|r| rows[r].2)),
-        TestChannel::new(
-            "IsOnTrack",
-            VarType::Bool,
-            by_row(&|r| !off_track.contains(&r) as u8 as f64),
-        ),
-        TestChannel::new("OnPitRoad", VarType::Bool, by_row(&|_| 0.0)),
-        TestChannel::new("LapDist", VarType::Float, by_row(&|r| rows[r].2 * 6929.3)),
-        TestChannel::new(
-            "Speed",
-            VarType::Float,
-            by_row(&|r| 50.0 + (r % 100) as f64 * 0.5),
-        ),
-        TestChannel::new(
-            "ThrottleRaw",
-            VarType::Float,
-            by_row(&|r| (r % 10) as f64 / 10.0),
-        ),
-        TestChannel::new(
-            "Throttle",
-            VarType::Float,
-            by_row(&|r| (r % 10) as f64 / 20.0),
-        ),
-        TestChannel::new(
-            "BrakeRaw",
-            VarType::Float,
-            by_row(&|r| (r % 7) as f64 / 7.0),
-        ),
-        TestChannel::new("Brake", VarType::Float, by_row(&|r| (r % 7) as f64 / 14.0)),
-        // the file's clutch: 1 = released. pressed for a few rows every 50
-        TestChannel::new(
-            "ClutchRaw",
-            VarType::Float,
-            by_row(&|r| if r % 50 < 3 { 0.0 } else { 1.0 }),
-        ),
-        TestChannel::new(
-            "Clutch",
-            VarType::Float,
-            by_row(&|r| if r % 50 < 5 { 0.25 } else { 1.0 }),
-        ),
-        TestChannel::new(
-            "SteeringWheelAngle",
-            VarType::Float,
-            by_row(&|r| (r % 30) as f64 * 0.01 - 0.15),
-        ),
-        TestChannel::new("Gear", VarType::Int, by_row(&|r| (r % 8) as f64 - 1.0)),
-        TestChannel::new(
-            "RPM",
-            VarType::Float,
-            by_row(&|r| 6000.0 + (r % 1000) as f64),
-        ),
-        TestChannel::new(
-            "Lat",
-            VarType::Double,
-            by_row(&|r| 50.437_123_456 + r as f64 * 1e-7),
-        ),
-        TestChannel::new(
-            "Lon",
-            VarType::Double,
-            by_row(&|r| 5.971_987_654 + r as f64 * 1e-7),
-        ),
-        TestChannel::new("Alt", VarType::Float, by_row(&|r| 400.0 + (r % 10) as f64)),
-    ];
-    if drs {
-        channels.push(TestChannel::new(
-            "DRS_Status",
-            VarType::Int,
-            by_row(&|r| (r % 4) as f64),
-        ));
-    }
-    channels.retain(|channel| !leave_out.contains(&channel.name));
-    test_file::ibt_bytes(&channels, SESSION_INFO)
-}
 
 fn parse(bytes: Vec<u8>) -> IbtFile {
     IbtFile::parse(bytes).unwrap()
@@ -172,7 +67,7 @@ fn read_meta(store: &Store) -> SessionMeta {
 #[test]
 fn the_synthetic_session_has_the_laps_the_tests_expect() {
     // not the import: a check that the fake file is what the other tests assume
-    let laps: Vec<Lap> = laps_of(&parse(session_file(false, &[], 0..0)));
+    let laps: Vec<Lap> = laps_of(&parse(test_file::full_session(false, &[], 0..0)));
     let summary: Vec<(u16, bool)> = laps.iter().map(|lap| (lap.number, lap.complete)).collect();
     assert_eq!(summary, vec![(0, false), (1, true), (2, false)]);
 }
@@ -181,7 +76,7 @@ fn the_synthetic_session_has_the_laps_the_tests_expect() {
 fn the_summary_counts_laps_and_chunks() {
     let (_dir, store) = new_store();
     let summary: ImportSummary =
-        import_file(&store, &parse(session_file(false, &[], 0..0))).unwrap();
+        import_file(&store, &parse(test_file::full_session(false, &[], 0..0))).unwrap();
 
     assert_eq!(summary.session_id, SESSION);
     assert_eq!(summary.driver_id, DRIVER);
@@ -195,7 +90,7 @@ fn the_summary_counts_laps_and_chunks() {
 #[test]
 fn keys_are_telemetry_then_position_then_one_metadata() {
     let (_dir, store) = new_store();
-    import_file(&store, &parse(session_file(false, &[], 0..0))).unwrap();
+    import_file(&store, &parse(test_file::full_session(false, &[], 0..0))).unwrap();
     let all: Vec<KeyValue> = everything(&store);
 
     let namespaces: Vec<u8> = all.iter().map(|entry| entry.key[0]).collect();
@@ -219,7 +114,7 @@ fn keys_are_telemetry_then_position_then_one_metadata() {
 #[test]
 fn chunk_numbers_count_up_from_zero_in_each_sector() {
     let (_dir, store) = new_store();
-    import_file(&store, &parse(session_file(false, &[], 0..0))).unwrap();
+    import_file(&store, &parse(test_file::full_session(false, &[], 0..0))).unwrap();
     let (start, end) = lap_range(SIM_TELEMETRY, SESSION, DRIVER, 1);
     let keys: Vec<(u8, u16)> = store
         .scan(&start, &end)
@@ -262,7 +157,7 @@ fn chunk_numbers_count_up_from_zero_in_each_sector() {
 #[test]
 fn a_lap_scans_back_with_every_row_and_value() {
     let (_dir, store) = new_store();
-    let file: IbtFile = parse(session_file(false, &[], 0..0));
+    let file: IbtFile = parse(test_file::full_session(false, &[], 0..0));
     import_file(&store, &file).unwrap();
     let lap_rows: Vec<usize> = laps_of(&file)[1].rows.clone();
 
@@ -305,7 +200,7 @@ fn a_lap_scans_back_with_every_row_and_value() {
 #[test]
 fn clutch_is_stored_with_1_as_pressed() {
     let (_dir, store) = new_store();
-    let file: IbtFile = parse(session_file(false, &[], 0..0));
+    let file: IbtFile = parse(test_file::full_session(false, &[], 0..0));
     import_file(&store, &file).unwrap();
     let lap_rows: Vec<usize> = laps_of(&file)[1].rows.clone();
     let (start, end) = lap_range(SIM_TELEMETRY, SESSION, DRIVER, 1);
@@ -325,7 +220,7 @@ fn clutch_is_stored_with_1_as_pressed() {
 #[test]
 fn gear_and_position_come_through() {
     let (_dir, store) = new_store();
-    let file: IbtFile = parse(session_file(false, &[], 0..0));
+    let file: IbtFile = parse(test_file::full_session(false, &[], 0..0));
     import_file(&store, &file).unwrap();
     let lap_rows: Vec<usize> = laps_of(&file)[1].rows.clone();
 
@@ -375,7 +270,7 @@ fn gear_and_position_come_through() {
 fn drs_is_stored_only_when_the_file_has_it() {
     for drs in [false, true] {
         let (_dir, store) = new_store();
-        import_file(&store, &parse(session_file(drs, &[], 0..0))).unwrap();
+        import_file(&store, &parse(test_file::full_session(drs, &[], 0..0))).unwrap();
         let (start, end) = lap_range(SIM_TELEMETRY, SESSION, DRIVER, 1);
         for chunk in decode_all(&store.scan(&start, &end).unwrap()) {
             assert_eq!(chunk.column(DRS).is_some(), drs);
@@ -388,7 +283,7 @@ fn drs_is_stored_only_when_the_file_has_it() {
 #[test]
 fn the_metadata_lists_every_lap_with_times_for_complete_ones() {
     let (_dir, store) = new_store();
-    import_file(&store, &parse(session_file(false, &[], 0..0))).unwrap();
+    import_file(&store, &parse(test_file::full_session(false, &[], 0..0))).unwrap();
     let meta: SessionMeta = read_meta(&store);
 
     assert_eq!(meta.version, VERSION);
@@ -421,7 +316,18 @@ fn the_metadata_lists_every_lap_with_times_for_complete_ones() {
     assert!((sectors.iter().sum::<f64>() - lap_time).abs() < 1e-9);
     assert_eq!(lap.iracing_split_times.as_ref().unwrap().len(), 4);
 
-    // incomplete laps have no times
+    // start_time: session seconds at the line, whenever the lap started at the line.
+    // lap 0 starts mid-lap (none), lap 1 at 10 + 0.1 x 30 - 0.005 = 12.995 s, lap 2 when lap 1 ends
+    assert_eq!(meta.laps[0].start_time, None);
+    let start: f64 = meta.laps[1].start_time.unwrap();
+    assert!((start - 12.995).abs() < 0.0001, "{start}");
+    let next: f64 = meta.laps[2].start_time.unwrap();
+    assert!(
+        (start + lap_time - next).abs() < 1e-9,
+        "a lap ends where the next starts"
+    );
+
+    // incomplete laps have no lap or sector times
     for lap in [&meta.laps[0], &meta.laps[2]] {
         assert_eq!(lap.lap_time, None);
         assert_eq!(lap.key_sector_times, None);
@@ -434,7 +340,11 @@ fn a_broken_lap_is_stored_but_gets_no_times() {
     // lap 1 is rows 180-1979. 10 rows off track in the middle: it still starts and ends at the
     // line, but it isn't clean, so no lap or sector times (only complete laps get them)
     let (_dir, store) = new_store();
-    import_file(&store, &parse(session_file(false, &[], 1000..1010))).unwrap();
+    import_file(
+        &store,
+        &parse(test_file::full_session(false, &[], 1000..1010)),
+    )
+    .unwrap();
     let lap: &LapMeta = &read_meta(&store).laps[1];
     assert_eq!(lap.number, 1);
     assert!(!lap.complete);
@@ -449,7 +359,7 @@ fn a_broken_lap_is_stored_but_gets_no_times() {
 fn nobody_else_from_the_session_info_is_stored() {
     // privacy (IBT.md): the file lists every driver, only the own car may reach the store
     let (_dir, store) = new_store();
-    import_file(&store, &parse(session_file(false, &[], 0..0))).unwrap();
+    import_file(&store, &parse(test_file::full_session(false, &[], 0..0))).unwrap();
     for entry in everything(&store) {
         let text: String = String::from_utf8_lossy(&entry.value).to_string();
         assert!(!text.contains("Somebody Else"));
@@ -462,7 +372,7 @@ fn nobody_else_from_the_session_info_is_stored() {
 #[test]
 fn importing_the_same_session_twice_is_refused_and_changes_nothing() {
     let (_dir, store) = new_store();
-    let bytes: Vec<u8> = session_file(false, &[], 0..0);
+    let bytes: Vec<u8> = test_file::full_session(false, &[], 0..0);
     import_file(&store, &parse(bytes.clone())).unwrap();
     let before: Vec<KeyValue> = everything(&store);
 
@@ -478,7 +388,10 @@ fn importing_the_same_session_twice_is_refused_and_changes_nothing() {
 fn a_missing_channel_is_an_error_and_nothing_is_stored() {
     for name in ["Speed", "ThrottleRaw", "Clutch", "Gear", "Lat", "Alt"] {
         let (_dir, store) = new_store();
-        let result = import_file(&store, &parse(session_file(false, &[name], 0..0)));
+        let result = import_file(
+            &store,
+            &parse(test_file::full_session(false, &[name], 0..0)),
+        );
         assert!(
             matches!(result, Err(ImportError::Ibt(IbtError::MissingChannel(missing))) if missing == name),
             "{name}: {result:?}"
@@ -490,7 +403,10 @@ fn a_missing_channel_is_an_error_and_nothing_is_stored() {
 #[test]
 fn a_file_never_on_track_has_no_laps() {
     let (_dir, store) = new_store();
-    let result = import_file(&store, &parse(session_file(false, &[], 0..usize::MAX)));
+    let result = import_file(
+        &store,
+        &parse(test_file::full_session(false, &[], 0..usize::MAX)),
+    );
     assert!(matches!(result, Err(ImportError::NoLaps)), "{result:?}");
     assert!(everything(&store).is_empty());
 }
@@ -499,7 +415,7 @@ fn a_file_never_on_track_has_no_laps() {
 fn import_ibt_reads_the_file_from_disk() {
     let (dir, store) = new_store();
     let path: PathBuf = dir.path().join("session.ibt");
-    std::fs::write(&path, session_file(false, &[], 0..0)).unwrap();
+    std::fs::write(&path, test_file::full_session(false, &[], 0..0)).unwrap();
     let summary: ImportSummary = import_ibt(&store, &path).unwrap();
     assert_eq!(summary.laps, 3);
 
@@ -515,7 +431,7 @@ fn the_data_survives_a_reopen() {
     let dir: TempDir = TempDir::new().unwrap();
     let before: Vec<KeyValue> = {
         let store: Store = Store::open(dir.path(), Config::default()).unwrap();
-        import_file(&store, &parse(session_file(false, &[], 0..0))).unwrap();
+        import_file(&store, &parse(test_file::full_session(false, &[], 0..0))).unwrap();
         everything(&store)
     };
     let store: Store = Store::open(dir.path(), Config::default()).unwrap();
