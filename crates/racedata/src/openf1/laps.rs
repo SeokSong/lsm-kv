@@ -6,15 +6,6 @@ use std::ops::Range;
 use crate::openf1::time::parse_date;
 use crate::openf1::types::{CachedSession, CarSample};
 
-// where the sectors start (md/OPENF1.md "Sectors: two cuts")
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SectorCut {
-    // where the lap fraction passes the track table's F1 lines: like sim laps
-    Lines,
-    // the official sector times, counted back from the lap's end
-    Official,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct F1Lap {
     pub number: u16,
@@ -26,7 +17,8 @@ pub struct F1Lap {
     pub pit_out: bool,
     // the official lap time, complete laps only
     pub lap_time: Option<f64>,
-    // the three official sector times when all three are there (also on a pit out lap)
+    // the three official sector times when all three are there (also on a pit out lap): the
+    // metadata's sector times
     pub sector_times: Option<Vec<f64>>,
     // indexes into session.car / session.location: the samples from start_us up to end_us
     pub car_rows: Range<usize>,
@@ -119,24 +111,10 @@ pub fn lap_fraction(car: &[CarSample], times: &[i64], start_us: i64, end_us: i64
     distance.iter().map(|d| d / total).collect()
 }
 
-// where S2, S3, ... start (unix us): one per line
-pub fn sector_starts(lap: &F1Lap, car_us: &[i64], cut: SectorCut, lines: &[f64]) -> Vec<i64> {
-    // official: back from the lap's end (S3 = end - sector 3, S2 = S3 - sector 2). counting
-    // forward from date_start would be off by the garage time on a pit out lap
-    if cut == SectorCut::Official
-        && let Some(times) = &lap.sector_times
-        && times.len() == lines.len() + 1
-    {
-        let mut starts: Vec<i64> = vec![0; lines.len()];
-        let mut at: i64 = lap.end_us;
-        for k in (0..lines.len()).rev() {
-            at -= seconds_to_us(times[k + 1]);
-            starts[k] = at;
-        }
-        return starts;
-    }
-
-    // lines (or no official times): where the lap fraction first passes each line. it only goes
+// where S2, S3, ... start (unix us): one per line. lines only since Dec 3: the official times
+// only changed which chunk a sample went in, the lap reads back the same
+pub fn sector_starts(lap: &F1Lap, car_us: &[i64], lines: &[f64]) -> Vec<i64> {
+    // where the lap fraction first passes each line (the track table's F1 lines, like sim). it only goes
     // up, so the first sample past it is the crossing: never back, like sim
     let times: &[i64] = &car_us[lap.car_rows.clone()];
     lines

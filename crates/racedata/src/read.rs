@@ -5,7 +5,11 @@ use lsm_kv::store::{KeyValue, Store, StoreError};
 
 use crate::chunk::{Chunk, ChunkError, ColumnData, TIME, lookup};
 use crate::import::metadata::{LapMeta, MetadataError, SessionMeta};
-use crate::keys::{SIM_POSITION, SIM_SESSION, SIM_TELEMETRY, lap_range, session_key};
+use crate::keys::{
+    F1_DRIVER, F1_POSITION, F1_TELEMETRY, SIM_POSITION, SIM_SESSION, SIM_TELEMETRY, f1_driver_key,
+    f1_lap_range, f1_session_key, lap_range, session_key,
+};
+use crate::openf1::metadata::{F1DriverMeta, F1SessionMeta};
 
 // one channel of a lap: its catalog name ("speed", "lat", ...) and a value per row
 #[derive(Debug, Clone, PartialEq)]
@@ -25,7 +29,10 @@ pub struct LapData {
     pub time: Vec<f64>,
     // every telemetry column except time, in the order the chunks list them
     pub channels: Vec<Series>,
-    // lat, lon, alt: the same rows as the telemetry
+    // a value per position row: seconds since start_time. sim: the same as time (one row feeds both
+    // streams). F1: OpenF1 samples position at other moments than the car data
+    pub position_time: Vec<f64>,
+    // sim: lat, lon, alt. F1: x, y, z (OpenF1's own units)
     pub position: Vec<Series>,
 }
 
@@ -103,10 +110,53 @@ pub fn read_lap(store: &Store, session: u32, driver: u32, lap: u16) -> Result<La
     Ok(LapData {
         lap: lap_meta,
         start_time,
+        position_time: time.clone(),
         time,
         channels,
         position,
     })
+}
+
+// ---------- F1 (OpenF1) ----------
+
+// one F1 driver in the store, with his session: what an F1 lap picker lists
+#[derive(Debug, Clone, PartialEq)]
+pub struct F1Entry {
+    pub session: F1SessionMeta,
+    pub driver: F1DriverMeta,
+}
+
+// every F1 driver in the store: all the 0x04 keys, each with its session's 0x03
+pub fn list_f1(store: &Store) -> Result<Vec<F1Entry>, ReadError> {
+    // TODO 1: like list_sessions, over the 0x04 keys: store.scan(&[F1_DRIVER], &[F1_DRIVER + 1])?
+    //         for each: F1DriverMeta::decode(&entry.value)?
+    //         its session: store.get(&f1_session_key(driver.session_key))?, None -> SessionNotFound,
+    //         then F1SessionMeta::decode
+    //         push F1Entry { session, driver }
+    todo!()
+}
+
+// one F1 driver's metadata (0x04). SessionNotFound when he isn't in the store
+pub fn read_f1_driver(store: &Store, session: u32, driver: u16) -> Result<F1DriverMeta, ReadError> {
+    // TODO 2: like read_session: store.get(&f1_driver_key(session, driver))?, None -> SessionNotFound,
+    //         then F1DriverMeta::decode
+    todo!()
+}
+
+// one F1 lap as arrays: the same LapData as sim
+pub fn read_f1_lap(
+    store: &Store,
+    session: u32,
+    driver: u16,
+    lap: u16,
+) -> Result<LapData, ReadError> {
+    // TODO 3: like read_lap, with read_f1_driver and f1_lap_range (F1_TELEMETRY, F1_POSITION)
+    //         the one difference: NO pos_time != tel_time check. OpenF1 samples position at other
+    //         moments, so each stream keeps its own times:
+    //           time:          tel_time minus start_time
+    //           position_time: pos_time minus start_time
+    //         start_time: lap_meta.start_time.unwrap_or(tel_time[0]), as in read_lap
+    todo!()
 }
 
 // joins a stream's chunks (in key order = time order) into one time array (session seconds)

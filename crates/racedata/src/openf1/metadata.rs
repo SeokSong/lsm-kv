@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::import::metadata::{LapMeta, MetadataError};
-use crate::openf1::laps::{F1Lap, SectorCut};
+use crate::openf1::laps::F1Lap;
 use crate::openf1::types::CachedSession;
 use crate::track::Track;
 
@@ -38,17 +38,10 @@ pub struct F1DriverMeta {
     pub full_name: String,
     pub name_acronym: String,
     pub team_name: Option<String>,
-    // "lines" or "official": where this driver's chunks were split into sectors
+    // where the chunks were split into sectors: always "lines" (the track table's F1 lines).
+    // kept so a stored value says which, if that ever changes
     pub sector_cut: String,
     pub laps: Vec<LapMeta>,
-}
-
-// the name written in sector_cut
-pub fn cut_name(cut: SectorCut) -> &'static str {
-    match cut {
-        SectorCut::Lines => "lines",
-        SectorCut::Official => "official",
-    }
 }
 
 impl F1SessionMeta {
@@ -85,7 +78,7 @@ impl F1SessionMeta {
 }
 
 impl F1DriverMeta {
-    pub fn new(session: &CachedSession, laps: &[F1Lap], cut: SectorCut) -> F1DriverMeta {
+    pub fn new(session: &CachedSession, laps: &[F1Lap]) -> F1DriverMeta {
         let driver = &session.driver;
         F1DriverMeta {
             version: VERSION,
@@ -95,7 +88,7 @@ impl F1DriverMeta {
             full_name: driver.full_name.clone(),
             name_acronym: driver.name_acronym.clone(),
             team_name: driver.team_name.clone(),
-            sector_cut: cut_name(cut).to_string(),
+            sector_cut: "lines".to_string(),
             laps: laps
                 .iter()
                 .map(|lap| LapMeta {
@@ -103,7 +96,7 @@ impl F1DriverMeta {
                     complete: lap.complete,
                     pit_lap: lap.pit_out,
                     lap_time: lap.lap_time,
-                    // always F1's own timing, whichever cut split the chunks. like sim: an
+                    // always F1's own timing (the lines only split the chunks). like sim: an
                     // incomplete lap has no times
                     key_sector_times: if lap.complete {
                         lap.sector_times.clone()

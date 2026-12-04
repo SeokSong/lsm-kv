@@ -24,8 +24,8 @@ fn everything(store: &Store) -> Vec<KeyValue> {
     store.scan(&[0x00], &[0xFF]).unwrap()
 }
 
-fn import(store: &Store, cut: SectorCut) -> F1ImportSummary {
-    import_openf1(store, &testdata(), 9135, 1, cut).unwrap()
+fn import(store: &Store) -> F1ImportSummary {
+    import_openf1(store, &testdata(), 9135, 1).unwrap()
 }
 
 // the saved cache copied to a temp dir, so a test can change it
@@ -79,7 +79,7 @@ fn sectors_in(store: &Store, start: &[u8], end: &[u8]) -> Vec<(u8, u16)> {
 #[test]
 fn the_summary() {
     let (_dir, store) = new_store();
-    let summary: F1ImportSummary = import(&store, SectorCut::Official);
+    let summary: F1ImportSummary = import(&store);
     assert_eq!(summary.session_key, 9135);
     assert_eq!(summary.driver_number, 1);
     assert_eq!(summary.laps, 3);
@@ -93,7 +93,7 @@ fn the_summary() {
 #[test]
 fn keys_are_telemetry_then_position_then_session_then_driver() {
     let (_dir, store) = new_store();
-    import(&store, SectorCut::Official);
+    import(&store);
     let namespaces: Vec<u8> = everything(&store)
         .iter()
         .map(|entry| entry.key[0])
@@ -109,7 +109,7 @@ fn keys_are_telemetry_then_position_then_session_then_driver() {
 #[test]
 fn a_lap_is_three_sectors_of_one_chunk() {
     let (_dir, store) = new_store();
-    import(&store, SectorCut::Lines);
+    import(&store);
     for namespace in [F1_TELEMETRY, F1_POSITION] {
         let (start, end) = f1_lap_range(namespace, 9135, 1, 21);
         assert_eq!(
@@ -122,32 +122,30 @@ fn a_lap_is_three_sectors_of_one_chunk() {
 #[test]
 fn every_sample_of_a_lap_is_stored_once() {
     let session: CachedSession = CachedSession::load(&testdata(), 9135, 1).unwrap();
-    for cut in [SectorCut::Lines, SectorCut::Official] {
-        let (_dir, store) = new_store();
-        import(&store, cut);
-        for lap in split_laps(&session) {
-            let (start, end) = f1_lap_range(F1_TELEMETRY, 9135, 1, lap.number);
-            assert_eq!(
-                rows_in(&store, &start, &end),
-                lap.car_rows.len(),
-                "{cut:?} lap {}",
-                lap.number
-            );
-            let (start, end) = f1_lap_range(F1_POSITION, 9135, 1, lap.number);
-            assert_eq!(
-                rows_in(&store, &start, &end),
-                lap.location_rows.len(),
-                "{cut:?} lap {}",
-                lap.number
-            );
-        }
+    let (_dir, store) = new_store();
+    import(&store);
+    for lap in split_laps(&session) {
+        let (start, end) = f1_lap_range(F1_TELEMETRY, 9135, 1, lap.number);
+        assert_eq!(
+            rows_in(&store, &start, &end),
+            lap.car_rows.len(),
+            "lap {}",
+            lap.number
+        );
+        let (start, end) = f1_lap_range(F1_POSITION, 9135, 1, lap.number);
+        assert_eq!(
+            rows_in(&store, &start, &end),
+            lap.location_rows.len(),
+            "lap {}",
+            lap.number
+        );
     }
 }
 
 #[test]
 fn the_metadata_is_stored() {
     let (_dir, store) = new_store();
-    import(&store, SectorCut::Lines);
+    import(&store);
     let session: F1SessionMeta =
         F1SessionMeta::decode(&store.get(&f1_session_key(9135)).unwrap().unwrap()).unwrap();
     assert_eq!(
@@ -164,43 +162,13 @@ fn the_metadata_is_stored() {
 }
 
 #[test]
-fn the_two_cuts_split_the_pole_lap_almost_the_same_and_the_pit_out_lap_differently() {
-    // what decision 8 wants to see on real data: on a flying lap the cuts agree to a sample or
-    // two per boundary. on the pit out lap the lap fraction drifts, so the lines land elsewhere
-    let (_a, lines) = new_store();
-    let (_b, official) = new_store();
-    import(&lines, SectorCut::Lines);
-    import(&official, SectorCut::Official);
-    let per_sector = |store: &Store, lap: u16| -> Vec<usize> {
-        (1..=3u8)
-            .map(|sector| {
-                let start: Vec<u8> = f1_chunk_key(F1_TELEMETRY, 9135, 1, lap, sector, 0);
-                let end: Vec<u8> = f1_chunk_key(F1_TELEMETRY, 9135, 1, lap, sector + 1, 0);
-                rows_in(store, &start, &end)
-            })
-            .collect()
-    };
-    let (pole_lines, pole_official) = (per_sector(&lines, 21), per_sector(&official, 21));
-    for (a, b) in pole_lines.iter().zip(&pole_official) {
-        assert!(
-            a.abs_diff(*b) <= 2,
-            "lap 21: lines {pole_lines:?}, official {pole_official:?}"
-        );
-    }
-    let (pit_lines, pit_official) = (per_sector(&lines, 12), per_sector(&official, 12));
-    assert_ne!(pit_lines, pit_official, "lap 12");
-}
-
-// ---------- a second driver, the same driver twice ----------
-
-#[test]
 fn a_second_driver_of_the_session_imports_next_to_the_first() {
     // driver 16 is in drivers.json: give him a copy of driver 1's samples
     let (_cache, root) = cache_copy();
     copy_dir(&root.join("9135").join("1"), &root.join("9135").join("16"));
     let (_dir, store) = new_store();
-    import_openf1(&store, &root, 9135, 1, SectorCut::Official).unwrap();
-    let second: F1ImportSummary = import_openf1(&store, &root, 9135, 16, SectorCut::Lines).unwrap();
+    import_openf1(&store, &root, 9135, 1).unwrap();
+    let second: F1ImportSummary = import_openf1(&store, &root, 9135, 16).unwrap();
 
     // 0x03 was already there: not written again (that would be an overlap)
     assert!(!second.wrote_session);
@@ -226,9 +194,9 @@ fn a_second_driver_of_the_session_imports_next_to_the_first() {
 #[test]
 fn the_same_driver_twice_is_already_imported_and_changes_nothing() {
     let (_dir, store) = new_store();
-    import(&store, SectorCut::Official);
+    import(&store);
     let before: Vec<KeyValue> = everything(&store);
-    let again = import_openf1(&store, &testdata(), 9135, 1, SectorCut::Lines);
+    let again = import_openf1(&store, &testdata(), 9135, 1);
     assert!(
         matches!(again, Err(F1ImportError::AlreadyImported)),
         "{again:?}"
@@ -248,7 +216,7 @@ fn a_circuit_not_in_the_track_table_is_refused() {
         .replace("\"circuit_key\": 7", "\"circuit_key\": 999");
     std::fs::write(&path, text).unwrap();
     let (_dir, store) = new_store();
-    let result = import_openf1(&store, &root, 9135, 1, SectorCut::Official);
+    let result = import_openf1(&store, &root, 9135, 1);
     assert!(
         matches!(result, Err(F1ImportError::UnknownCircuit(999))),
         "{result:?}"
@@ -261,7 +229,7 @@ fn a_driver_without_laps_is_no_laps() {
     let (_cache, root) = cache_copy();
     std::fs::write(root.join("9135").join("1").join("laps.json"), "[]").unwrap();
     let (_dir, store) = new_store();
-    let result = import_openf1(&store, &root, 9135, 1, SectorCut::Official);
+    let result = import_openf1(&store, &root, 9135, 1);
     assert!(matches!(result, Err(F1ImportError::NoLaps)), "{result:?}");
     assert!(everything(&store).is_empty());
 }
@@ -269,7 +237,7 @@ fn a_driver_without_laps_is_no_laps() {
 #[test]
 fn a_session_not_fetched_is_an_openf1_error() {
     let (_dir, store) = new_store();
-    let result = import_openf1(&store, &testdata(), 1234, 1, SectorCut::Official);
+    let result = import_openf1(&store, &testdata(), 1234, 1);
     assert!(
         matches!(result, Err(F1ImportError::OpenF1(OpenF1Error::Io { .. }))),
         "{result:?}"
@@ -287,6 +255,6 @@ fn f1_and_sim_data_live_side_by_side() {
     )
     .unwrap();
     let sim_keys: usize = everything(&store).len();
-    let summary: F1ImportSummary = import(&store, SectorCut::Official);
+    let summary: F1ImportSummary = import(&store);
     assert_eq!(everything(&store).len(), sim_keys + summary.chunks + 2);
 }

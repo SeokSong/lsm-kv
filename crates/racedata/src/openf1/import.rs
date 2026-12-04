@@ -7,7 +7,7 @@ use lsm_kv::store::{Ingest, IngestError, IngestInfo, Store, StoreError};
 use crate::chunk::{ChunkError, ColumnType, max_rows};
 use crate::keys::{F1_POSITION, F1_TELEMETRY, f1_chunk_key, f1_driver_key, f1_session_key};
 use crate::openf1::chunks::{position_chunk, sector_rows, split, telemetry_chunk};
-use crate::openf1::laps::{F1Lap, SectorCut, sector_starts, split_laps};
+use crate::openf1::laps::{F1Lap, sector_starts, split_laps};
 use crate::openf1::metadata::{F1DriverMeta, F1SessionMeta};
 use crate::openf1::types::{CachedSession, OpenF1Error};
 use crate::track::{Track, by_openf1_circuit};
@@ -87,7 +87,6 @@ pub fn import_openf1(
     root: &Path,
     session: u32,
     driver: u16,
-    cut: SectorCut,
 ) -> Result<F1ImportSummary, F1ImportError> {
     let cached: CachedSession = CachedSession::load(root, session, driver)?;
     // the lines to cut at and the length to scale to come from the track table: no guessing
@@ -106,7 +105,7 @@ pub fn import_openf1(
     let mut telemetry: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     let mut position: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     for lap in &laps {
-        let starts: Vec<i64> = sector_starts(lap, &cached.car_us, cut, &track.f1_sector_lines);
+        let starts: Vec<i64> = sector_starts(lap, &cached.car_us, &track.f1_sector_lines);
         for sector in 1..=(track.f1_sector_lines.len() as u8 + 1) {
             let car_rows = sector_rows(&cached.car_us, lap.car_rows.clone(), &starts, sector);
             for (n, rows) in split(car_rows, rows_per_chunk).into_iter().enumerate() {
@@ -141,7 +140,7 @@ pub fn import_openf1(
         let meta: F1SessionMeta = F1SessionMeta::new(&cached, &track, length);
         ingest.put(f1_session_key(session), meta.encode()?)?;
     }
-    let meta: F1DriverMeta = F1DriverMeta::new(&cached, &laps, cut);
+    let meta: F1DriverMeta = F1DriverMeta::new(&cached, &laps);
     ingest.put(f1_driver_key(session, driver), meta.encode()?)?;
     let done: IngestInfo = ingest.commit()?;
 

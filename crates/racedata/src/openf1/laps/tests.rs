@@ -1,4 +1,4 @@
-// written by Claude from md/OPENF1.md "Laps", "Lap distance", "Sectors": the code in laps.rs has
+// written by Claude from md/OPENF1.md "Laps", "Lap distance", "Sectors" (lines only since Dec 3): the code in laps.rs has
 // to pass these. the saved session: Verstappen, Spa 2023 qualifying, laps 12 (pit out), 13, 21 (pole)
 use super::*;
 use crate::openf1::time::parse_date;
@@ -223,7 +223,7 @@ fn lap_fraction_follows_speed_not_time() {
     assert!((pct[3] - 1.0).abs() < 1e-12, "{pct:?}");
 }
 
-// ---------- the two sector cuts ----------
+// ---------- sectors: where the lap fraction passes the lines ----------
 
 #[test]
 fn sector_of_a_time() {
@@ -236,47 +236,11 @@ fn sector_of_a_time() {
 }
 
 #[test]
-fn official_cut_on_a_normal_lap_is_start_plus_the_sector_times() {
-    // counted back from the end, it lands where counting forward from the start does
+fn a_sector_starts_where_the_lap_fraction_passes_its_line() {
     let session: CachedSession = session();
     let laps: Vec<F1Lap> = split_laps(&session);
     let pole: &F1Lap = lap(&laps, 21);
-    let starts: Vec<i64> = sector_starts(pole, &session.car_us, SectorCut::Official, &SPA);
-    assert_eq!(starts.len(), 2);
-    assert!(
-        (starts[0] - (pole.start_us + 31_204_000)).abs() <= 1_000,
-        "{starts:?}"
-    );
-    assert!(
-        (starts[1] - (pole.start_us + 31_204_000 + 45_697_000)).abs() <= 1_000,
-        "{starts:?}"
-    );
-}
-
-#[test]
-fn official_cut_on_a_pit_out_lap_counts_back_from_the_end() {
-    // lap 12 ends at lap 13's start. S3 = end - 37.678 s, S2 = S3 - 60.695 s. counting forward
-    // from date_start would be 21.5 s late (the garage time in its duration)
-    let session: CachedSession = session();
-    let laps: Vec<F1Lap> = split_laps(&session);
-    let twelve: &F1Lap = lap(&laps, 12);
-    let starts: Vec<i64> = sector_starts(twelve, &session.car_us, SectorCut::Official, &SPA);
-    assert_eq!(starts[1], twelve.end_us - 37_678_000);
-    assert_eq!(starts[0], twelve.end_us - 37_678_000 - 60_695_000);
-    let forward: i64 = twelve.start_us + 53_994_000;
-    assert!(
-        (forward - starts[0]) > 20_000_000,
-        "{}",
-        forward - starts[0]
-    );
-}
-
-#[test]
-fn lines_cut_is_where_the_lap_fraction_passes_each_line() {
-    let session: CachedSession = session();
-    let laps: Vec<F1Lap> = split_laps(&session);
-    let pole: &F1Lap = lap(&laps, 21);
-    let starts: Vec<i64> = sector_starts(pole, &session.car_us, SectorCut::Lines, &SPA);
+    let starts: Vec<i64> = sector_starts(pole, &session.car_us, &SPA);
     let times: &[i64] = &session.car_us[pole.car_rows.clone()];
     for (start, line) in starts.iter().zip(SPA) {
         // the samples either side of the crossing: before it below the line, at or after it at
@@ -287,46 +251,11 @@ fn lines_cut_is_where_the_lap_fraction_passes_each_line() {
 }
 
 #[test]
-fn both_cuts_agree_on_the_pole_lap_to_within_a_sample() {
-    // measured (scripts/openf1_cut_compare.py): lap 21's official boundaries are 4-5 m from the
-    // lines. at ~3.8 Hz no more than one sample per boundary may land in another sector
-    let session: CachedSession = session();
-    let laps: Vec<F1Lap> = split_laps(&session);
-    let pole: &F1Lap = lap(&laps, 21);
-    let official: Vec<i64> = sector_starts(pole, &session.car_us, SectorCut::Official, &SPA);
-    let lines: Vec<i64> = sector_starts(pole, &session.car_us, SectorCut::Lines, &SPA);
-    let times: &[i64] = &session.car_us[pole.car_rows.clone()];
-    let moved: usize = times
-        .iter()
-        .filter(|t| sector_of(**t, &official) != sector_of(**t, &lines))
-        .count();
-    assert!(moved <= 2, "{moved} samples in a different sector");
-    for (a, b) in official.iter().zip(&lines) {
-        assert!(
-            (a - b).abs() < 300_000,
-            "boundaries {a} vs {b} more than 0.3 s apart"
-        );
-    }
-}
-
-#[test]
-fn official_cut_falls_back_to_the_lines_without_sector_times() {
-    let mut edited: CachedSession = session();
-    edited.laps[2].duration_sector_1 = None; // lap 21
-    let laps: Vec<F1Lap> = split_laps(&edited);
-    let pole: &F1Lap = lap(&laps, 21);
-    assert_eq!(
-        sector_starts(pole, &edited.car_us, SectorCut::Official, &SPA),
-        sector_starts(pole, &edited.car_us, SectorCut::Lines, &SPA)
-    );
-}
-
-#[test]
 fn a_line_never_reached_starts_at_the_end_of_the_lap() {
     // a lap cut short: its lap fraction never reaches a line past 1
     let session: CachedSession = session();
     let laps: Vec<F1Lap> = split_laps(&session);
     let pole: &F1Lap = lap(&laps, 21);
-    let starts: Vec<i64> = sector_starts(pole, &session.car_us, SectorCut::Lines, &[0.5, 1.5]);
+    let starts: Vec<i64> = sector_starts(pole, &session.car_us, &[0.5, 1.5]);
     assert_eq!(starts[1], pole.end_us);
 }
