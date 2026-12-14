@@ -28,7 +28,7 @@ fetch (5 requests, cached in data/openf1/<session>/...)
 | 5 | Delete session is its own PR (the third) | A store feature, written by the user |
 | 6 | Lap distance from speed x time, scaled to the lap | Decided in DESIGN.md. Matches the official sector lines within ~5 m on flying laps |
 | 7 | Every lap is stored, with flags | Same as the .ibt import |
-| 8 | Both sector cuts built: lap-fraction lines (like sim) and official sector times. The metadata records which | To try both on real laps, then decide |
+| 8 | Sectors cut at the lap-fraction lines only (like sim). An official-times cut was built, tried on real laps, and dropped (PR "F1 compare") | It only moved a sample or two between sector chunks: the lap reads back the same. One cut is simpler. The official sector times are still kept in the metadata |
 | 9 | Telemetry and position cut separately, by the same sector times | OpenF1 samples them at different moments |
 | 10 | OpenF1 throttle -> `throttle` (5), brake -> `brake` (6) | Shown as the pedal. OpenF1's throttle is "% of max engine power", closer to what the car got |
 | 11 | Metadata: 0x03 per session, 0x04 per driver with the laps | DESIGN.md layout. F1 drivers' names are public |
@@ -70,16 +70,11 @@ data/openf1/<session>/<driver>/location.json
 - `lap_dist` = `lap_dist_pct` x the real lap length, from the track table (`f1_lap_length_m`, Spa 7004 m)
 - Measured on Spa 2023 qualifying (`scripts/openf1_cut_compare.py`): on flying laps the official sector ends fall within -6..+10 m of the lines. In the pit lane it's wrong (lap 12: +155 m, +504 m): the pit lane isn't the track
 
-## Sectors: two cuts
+## Sectors: the lines
 
-Both give the two moments where S2 and S3 start, then both streams are cut at those moments:
-
-| Cut | S2 / S3 start |
-|---|---|
-| `Lines` | the first sample time where `lap_dist_pct` passes the track table's F1 lines (0.3231, 0.7244 at Spa), interpolated. Like sim: never goes back |
-| `Official` | counted back from the lap's end (the next lap's start): S3 = end - sector 3, S2 = S3 - sector 2. Forward from `date_start` gives the same on a normal lap, and is wrong by the garage time on a pit out lap |
-
-- A lap missing official sector times (the out lap) uses the lines either way
+- S2 and S3 start at the first sample time where `lap_dist_pct` passes the track table's F1 lines (0.3231, 0.7244 at Spa), interpolated. Like sim: never goes back
+- Both streams (car data and position) are cut at those two moments
+- The metadata's `sector_cut` is always `"lines"`: kept so a stored value says which, if that ever changes
 - An OpenF1 sector is ~150 samples: always one chunk (chunk 0)
 
 ## Channels
@@ -104,7 +99,7 @@ No steering, clutch, or "what the car got" columns: OpenF1 doesn't have them.
 |---|---|
 | `0x01` / `0x02` \| session u32 \| driver u16 \| lap u16 \| sector u8 \| chunk u16 (12 B) | chunks |
 | `0x03` \| session (5 B) | session TOML: meeting, session name and type, date, circuit, sector lines, lap length |
-| `0x04` \| session \| driver (7 B) | driver TOML: number, name, acronym, team, `sector_cut`, laps (`LapMeta`: official sector times, pit out, start time in session seconds) |
+| `0x04` \| session \| driver (7 B) | driver TOML: number, name, acronym, team, `sector_cut` (`"lines"`), laps (`LapMeta`: official sector times, pit out, start time in session seconds) |
 
 A second driver of the same session: its 0x01 / 0x02 / 0x04 keys don't overlap the first driver's (the driver number is in them), and 0x03 is already there so it isn't written.
 
@@ -114,27 +109,32 @@ A second driver of the same session: its 0x01 / 0x02 / 0x04 keys don't overlap t
 |---|---|
 | `openf1/time.rs` | OpenF1's dates to unix microseconds |
 | `openf1/types.rs` | the JSON, and one driver's session loaded from the cache |
-| `openf1/laps.rs` | laps (end at the next lap's start), lap fraction from speed x time, both cuts |
+| `openf1/laps.rs` | laps (end at the next lap's start), lap fraction from speed x time, sector starts at the lines |
 | `openf1/chunks.rs` | a sector's rows, split at max_rows, as telemetry / position chunks |
 | `openf1/metadata.rs` | 0x03 / 0x04 TOML |
-| `openf1/import.rs` | `import_openf1(store, cache, session, driver, cut)`: one bulk load, 0x03 only if new |
+| `openf1/import.rs` | `import_openf1(store, cache, session, driver)`: one bulk load, 0x03 only if new |
 | `openf1/fetch.rs` | the lists (meetings, sessions, drivers) and the five files, with the download passed in (`http_get` uses ureq, tests a fake) |
 | `keys.rs` | `f1_chunk_key`, `f1_session_key`, `f1_driver_key`, `f1_lap_range` |
-| `examples/openf1.rs` | `meetings <year>`, `sessions <meeting>`, `drivers <session>`, `import <store> <session> <driver> [lines\|official]` |
+| `examples/openf1.rs` | `meetings <year>`, `sessions <meeting>`, `drivers <session>`, `import <store> <session> <driver>` |
 
 ## Measured on the real API (Dec 3)
 
 - Spa 2023 is meeting 1216. Qualifying 9135, race 9141
 - Verstappen, qualifying: 22 laps, 17 complete, 132 chunks, 509 KB in the store. Lap 21 (pole) 106.168 s: 31.204 / 45.697 / 29.267
 - A second driver of the session (Leclerc): 3 files fetched (session and drivers are shared), 0x03 not written again
-- The two cuts on the pole lap: at most 2 samples per sector in a different place. On a pit out lap they differ (the lap fraction drifts in the pit lane)
+- The official cut (since dropped) against the lines on the pole lap: at most 2 samples per sector in a different place. On a pit out lap they differed (the lap fraction drifts in the pit lane)
 - The race-measured F1 lines hold on qualifying data (speed based, not x / y) within ~5 m on flying laps: evidence against a large bias (TRACKS.md)
 
 ## Tests
 
 - Saved data in `crates/racedata/testdata/openf1/9135/` (laps 12, 13, 21 of driver 1, both drivers' entries)
-- Dates, both cuts, both streams, keys, metadata, 0x03 written once, a second driver in the same session, a lap without `lap_duration` (edited in the test)
+- Dates, the lines, both streams, keys, metadata, 0x03 written once, a second driver in the same session, a lap without `lap_duration` (edited in the test)
 - The network isn't tested in CI: the fetch is a thin layer over the cache layout
+
+## Reading and comparing F1 laps
+
+- Read back with `list_f1`, `read_f1_driver`, `read_f1_lap` ([READ.md](READ.md)), exported with the same JSON layout as sim laps
+- In the comparison an F1 lap goes on the other lap's metres by lap fraction (7004 m real Spa on iRacing's 6929 m). Speed, RPM and throttle are drawn as dots at the real samples, the brake as on / off ([prototype/README.md](../prototype/README.md))
 
 ## See also
 

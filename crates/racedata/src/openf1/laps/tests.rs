@@ -84,7 +84,7 @@ fn a_pit_out_lap_is_not_complete_and_has_no_lap_time() {
     assert!(pit_out.pit_out);
     assert!(!pit_out.complete);
     assert_eq!(pit_out.lap_time, None);
-    // the official sector times are kept: the official cut uses them
+    // the official sector times are kept: the metadata stores them
     assert_eq!(pit_out.sector_times, Some(vec![53.994, 60.695, 37.678]));
 }
 

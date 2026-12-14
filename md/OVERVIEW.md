@@ -87,9 +87,9 @@ Cargo workspace, two crates (split Nov 18):
 | Product | Windows app, lsm-kv embedded, iRacing + OpenF1 data, sharing by file | Decided (Nov 16) | [PRODUCT.md](PRODUCT.md) |
 | .ibt reader | Reads iRacing telemetry files, keeps only the user's car, splits laps, times laps and sectors | Reader done (Nov 17): lap times match iRacing to 0.5 ms | [IBT.md](IBT.md) |
 | .ibt import | Cuts every lap into column chunks by sector, keys them, writes telemetry + position + session metadata in one bulk load | Done (Dec 2): 56 tests, ~2-3 MB per session, same file twice refused | [IMPORT.md](IMPORT.md) |
-| Reading laps | Sessions and one lap back out of the store as plain arrays, plus a JSON export for the prototype | Done (Dec 2): 15 tests | [READ.md](READ.md) |
-| OpenF1 import | Real F1 laps (2023+): fetch one driver of one session into a cache, cut into sector chunks (lap-fraction lines or official times), F1 keys 0x01-0x04, one bulk load | Done (Dec 3): 104 tests, Verstappen's Spa qualifying from the real API | [OPENF1.md](OPENF1.md) |
-| Lap comparison prototype | Python + pyqtgraph: two laps on a 1 m distance grid, delta, every v1 chart, map, inputs, shared cursor. Throwaway, ported to Rust + Tauri later | Done (Dec 3): 17 tests for the math | [prototype/README.md](../prototype/README.md) |
+| Reading laps | Sim sessions, F1 drivers and one lap back out of the store as plain arrays, plus one JSON layout for both sources (`racedata::json`) | Done (Dec 2 sim, Dec 14 F1): 24 + 12 tests | [READ.md](READ.md) |
+| OpenF1 import | Real F1 laps (2023+): fetch one driver of one session into a cache, cut into sector chunks at the lap-fraction lines, F1 keys 0x01-0x04, one bulk load | Done (Dec 3): 104 tests, Verstappen's Spa qualifying from the real API | [OPENF1.md](OPENF1.md) |
+| Lap comparison prototype | Python + pyqtgraph: any two laps (sim or F1, not a lap against itself) on a 1 m distance grid, delta, every v1 chart, map, inputs, shared cursor, sector tabs, race playback. Throwaway, ported to Rust + Tauri later | Done (Dec 3, F1 laps Dec 14): 37 tests | [prototype/README.md](../prototype/README.md) |
 | Tracks | Which tracks match across sources, official F1 sector lines | Spa + Red Bull Ring (Nov 17) | [TRACKS.md](TRACKS.md) |
 | Column chunks | The value format: samples as columns, self describing, channel catalog | Done (Nov 17): 15 tests | [CHUNK.md](CHUNK.md) |
 | Bulk load | Loads a finished session straight into SSTables, one seq, all or nothing, refuses overlaps | Done (PR 4e): 19 tests, ~25x faster than puts in the container | [BULK_LOAD.md](BULK_LOAD.md) |
@@ -129,13 +129,14 @@ Cargo workspace, two crates (split Nov 18):
     - Workspace split: `crates/lsm-kv` (the database) and `crates/racedata` (everything about racing)
     - `Store::scan(start, end)`: newest value per key across every layer, tombstones hidden, SSTables outside the range skipped
     - `.ibt` import: laps cut into chunks by sector, keys, TOML session metadata, one bulk load (`examples/import.rs` runs it on real files)
-    - Reading laps back: `list_sessions`, `read_lap` (arrays by channel name, time from the lap start), JSON export
+    - Reading laps back: `list_sessions`, `read_lap`, `list_f1`, `read_f1_lap` (arrays by channel name, time from the lap start), one JSON layout for sim and F1
     - Lap comparison prototype (`prototype/`): the v1 screen in Python, W13 lap 1 vs lap 2 with the stops showing in the delta
-    - OpenF1 import: any 2023+ session, one driver at a time, cached downloads, both sector cuts (`examples/openf1.rs`)
-    - 418 unit tests (210 store, 208 racedata) + 17 Python tests for the prototype's math, CI on Linux and macOS
+    - OpenF1 import: any 2023+ session, one driver at a time, cached downloads, sectors at the lap-fraction lines (`examples/openf1.rs`)
+    - F1 laps in the comparison: my W13 lap at Spa against Verstappen's 2023 pole lap on screen (the first demo, in the prototype). Any two laps compare, except a lap against itself
+    - 434 unit tests (210 store, 224 racedata) + 37 Python tests for the prototype, CI on Linux and macOS
     - Benchmarks on Mac: crc32fast is 3-4x faster than crc32c, fsync is ~99.9% of a put (~3 ms, ~350 appends/s), memtable get allocation costs nothing measurable (copy ~0.2 us per 2 KB), a full 32 MiB SSTable flush takes ~40 ms, bloom makes missing-key gets ~9x faster
 - Next ([ROADMAP.md](ROADMAP.md))
-    - F1 laps in the comparison (read, export, prototype: my W13 vs Verstappen), then delete session, then the lap math in Rust and the UI in Tauri + uPlot
+    - Delete session (a store feature), then the lap math in Rust and the UI in Tauri + uPlot
     - Later: export, Windows support, compaction core (4c) and thread (4d)
 
 ## Milestones
