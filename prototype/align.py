@@ -2,7 +2,8 @@
 
 decisions: md-notes/lap-compare-decisions.md. throwaway: this gets ported to Rust for the app.
 
-  lap fraction x track length = distance (m)
+  lap fraction x track length = distance (m). two laps go on lap A's length (an F1 lap's real
+  7004 m Spa on iRacing's 6929 m): the same lap fraction is the same point on the x axis
   -> keep only rows that move forward (a stopped car's position jitters back and forth)
   -> stretch to exactly 0 m and the track length, from the samples
   -> every STEP_M meters: time and every channel (linear, step for gear / DRS)
@@ -20,6 +21,8 @@ STEP_M = 1.0
 MIN_EVENT_S = 0.5
 # whole-number channels: hold the last value instead of interpolating (no gear 3.4)
 STEP_CHANNELS = {"gear", "drs"}
+# F1 adds the brake: OpenF1's brake is on / off, so it holds until the next sample (no ramps)
+F1_STEP_CHANNELS = STEP_CHANNELS | {"brake"}
 
 EARTH_RADIUS_M = 6_371_000.0
 
@@ -38,8 +41,13 @@ class Aligned:
     grid: np.ndarray  # distance, m: 0, STEP_M, 2 x STEP_M, ..., track length
     time: np.ndarray  # s since the lap passed 0 m, at each grid point
     channels: dict[str, np.ndarray]  # every channel at each grid point
-    position: dict[str, np.ndarray]  # lat, lon at each grid point (the map markers)
+    # at each grid point, for the map: sim lat, lon. F1 x, y (OpenF1's units). {} when there's none
+    position: dict[str, np.ndarray]
     events: list[Event]
+    # the real samples, for drawing them as dots: row indexes into the lap's arrays (forward-only
+    # rows) and their distance, m
+    sample_rows: np.ndarray
+    sample_distance: np.ndarray
 
     @property
     def lap_time(self) -> float:
@@ -86,8 +94,12 @@ def grid_for(track_length_m: float, step_m: float = STEP_M) -> np.ndarray:
     return grid
 
 
-def align(lap: Lap, step_m: float = STEP_M, min_event_s: float = MIN_EVENT_S) -> Aligned:
-    length = lap.track_length_m
+def align(
+    lap: Lap, step_m: float = STEP_M, min_event_s: float = MIN_EVENT_S, length: float | None = None
+) -> Aligned:
+    """length: the track length to put the lap on (lap A's, when comparing). default: its own"""
+    length = lap.track_length_m if length is None else length
+    step_channels = F1_STEP_CHANNELS if lap.is_f1 else STEP_CHANNELS
     all_distance = lap.channels["lap_dist_pct"] * length
     keep, events = forward_only(all_distance, lap.time, min_event_s)
     distance = all_distance[keep]
@@ -107,6 +119,7 @@ def align(lap: Lap, step_m: float = STEP_M, min_event_s: float = MIN_EVENT_S) ->
         slope = (time[-1] - time[-2]) / (distance[-1] - distance[-2])
         time = np.concatenate([time, [time[-1] + (length - distance[-1]) * slope]])
         distance = np.concatenate([distance, [length]])
+    lap_time = time  # s since the lap's start, for F1 position rows below
     time = time - time[0]  # 0 s at 0 m
 
     def padded(values: np.ndarray) -> np.ndarray:
@@ -121,18 +134,32 @@ def align(lap: Lap, step_m: float = STEP_M, min_event_s: float = MIN_EVENT_S) ->
 
     def on_grid(name: str, values: np.ndarray) -> np.ndarray:
         values = padded(values)
-        if name in STEP_CHANNELS:
+        if name in step_channels:
             # the last row at or before each grid point
             at = np.searchsorted(distance, grid, side="right") - 1
             return values[np.clip(at, 0, len(values) - 1)]
         return np.interp(grid, distance, values)
 
+    if lap.has_map:
+        # sim: lat / lon come from the same rows as the channels
+        position = {name: on_grid(name, lap.position[name]) for name in ("lat", "lon")}
+    elif {"x", "y"} <= lap.position.keys() and len(lap.position_time) >= 2:
+        # F1: x / y rows at their own moments. their distance comes from the car data's
+        # time -> distance, then forward-only rows go on the grid like any channel
+        row_distance = np.interp(lap.position_time, lap_time, distance)
+        rows, _ = forward_only(row_distance, lap.position_time)
+        position = {name: np.interp(grid, row_distance[rows], lap.position[name][rows]) for name in ("x", "y")}
+    else:
+        position = {}
+
     return Aligned(
         grid=grid,
         time=np.interp(grid, distance, time),
         channels={name: on_grid(name, values) for name, values in lap.channels.items()},
-        position={name: on_grid(name, lap.position[name]) for name in ("lat", "lon")},
+        position=position,
         events=events,
+        sample_rows=keep,
+        sample_distance=all_distance[keep],
     )
 
 
