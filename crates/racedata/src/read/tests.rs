@@ -353,3 +353,179 @@ fn the_w13s_fastest_lap_reads_back_whole() {
     let pct: &Vec<f64> = series(&lap.channels, "lap_dist_pct");
     assert!(pct[0] < 0.01 && *pct.last().unwrap() > 0.99);
 }
+
+// ---------- F1 (OpenF1): Claude's tests for md-notes/f1-compare-decisions.md step 2 ----------
+// the saved OpenF1 session: Verstappen, Spa 2023 qualifying, laps 12 (pit out), 13, 21 (pole)
+
+fn f1_imported() -> (TempDir, Store, crate::openf1::types::CachedSession) {
+    let root: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("testdata")
+        .join("openf1");
+    let (dir, store) = new_store();
+    crate::openf1::import::import_openf1(&store, &root, 9135, 1).unwrap();
+    let session = crate::openf1::types::CachedSession::load(&root, 9135, 1).unwrap();
+    (dir, store, session)
+}
+
+fn f1_lap_rows(
+    session: &crate::openf1::types::CachedSession,
+    number: u16,
+) -> crate::openf1::laps::F1Lap {
+    crate::openf1::laps::split_laps(session)
+        .into_iter()
+        .find(|lap| lap.number == number)
+        .unwrap()
+}
+
+#[test]
+fn sim_position_time_is_the_telemetry_time() {
+    // one iRacing row feeds both streams
+    let (_dir, store, _file) = imported(false);
+    let lap: LapData = read_lap(&store, SESSION, DRIVER, 1).unwrap();
+    assert_eq!(lap.position_time, lap.time);
+}
+
+#[test]
+fn list_f1_gives_every_driver_with_his_session() {
+    let (_dir, store, _session) = f1_imported();
+    let list: Vec<F1Entry> = list_f1(&store).unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].session.session_key, 9135);
+    assert_eq!(list[0].session.session_name, "Qualifying");
+    assert_eq!(list[0].driver.driver_number, 1);
+    assert_eq!(list[0].driver.full_name, "Max VERSTAPPEN");
+}
+
+#[test]
+fn sim_and_f1_lists_keep_to_their_own_data() {
+    let (_dir, store, _session) = f1_imported();
+    import_file(
+        &store,
+        &IbtFile::parse(full_session(false, &[], 0..0)).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(list_sessions(&store).unwrap().len(), 1);
+    assert_eq!(list_f1(&store).unwrap().len(), 1);
+}
+
+#[test]
+fn read_f1_driver_and_an_unknown_one() {
+    let (_dir, store, _session) = f1_imported();
+    assert_eq!(read_f1_driver(&store, 9135, 1).unwrap().name_acronym, "VER");
+    assert!(matches!(
+        read_f1_driver(&store, 9135, 16),
+        Err(ReadError::SessionNotFound)
+    ));
+    assert!(matches!(
+        read_f1_driver(&store, 9141, 1),
+        Err(ReadError::SessionNotFound)
+    ));
+}
+
+#[test]
+fn read_f1_lap_gives_the_pole_lap() {
+    let (_dir, store, session) = f1_imported();
+    let lap: LapData = read_f1_lap(&store, 9135, 1, 21).unwrap();
+    let rows = f1_lap_rows(&session, 21);
+
+    assert_eq!(lap.lap.number, 21);
+    assert!(lap.lap.complete);
+    assert_eq!(lap.lap.lap_time, Some(106.168));
+    // session seconds at the line: 1 h 14 min 44.730 s after the session started
+    assert!(
+        (lap.start_time - 4484.730).abs() < 1e-6,
+        "{}",
+        lap.start_time
+    );
+    assert_eq!(lap.time.len(), rows.car_rows.len());
+    assert_eq!(lap.position_time.len(), rows.location_rows.len());
+}
+
+#[test]
+fn f1_times_count_from_the_line() {
+    let (_dir, store, session) = f1_imported();
+    let lap: LapData = read_f1_lap(&store, 9135, 1, 21).unwrap();
+    let rows = f1_lap_rows(&session, 21);
+    // each sample's time is its own date minus the lap's start, to the microsecond
+    for (k, row) in rows.car_rows.clone().enumerate() {
+        let expected: f64 = (session.car_us[row] - rows.start_us) as f64 / 1e6;
+        assert!((lap.time[k] - expected).abs() < 2e-6, "row {row}");
+    }
+    for (k, row) in rows.location_rows.clone().enumerate() {
+        let expected: f64 = (session.location_us[row] - rows.start_us) as f64 / 1e6;
+        assert!((lap.position_time[k] - expected).abs() < 2e-6, "row {row}");
+    }
+    // the first car sample is a few hundredths after the line, the last before 106.168
+    assert!(lap.time[0] >= 0.0 && lap.time[0] < 0.3, "{}", lap.time[0]);
+    assert!(*lap.time.last().unwrap() < 106.168);
+}
+
+#[test]
+fn f1_channels_are_what_openf1_sends() {
+    let (_dir, store, session) = f1_imported();
+    let lap: LapData = read_f1_lap(&store, 9135, 1, 21).unwrap();
+    let mut got: Vec<&str> = names(&lap.channels);
+    got.sort();
+    let mut expected: Vec<&str> = vec![
+        "lap_dist",
+        "lap_dist_pct",
+        "speed",
+        "throttle",
+        "brake",
+        "gear",
+        "rpm",
+        "drs",
+    ];
+    expected.sort();
+    assert_eq!(got, expected);
+    assert_eq!(names(&lap.position), vec!["x", "y", "z"]);
+
+    // values back in our units: speed in m/s, throttle 0..1
+    let rows = f1_lap_rows(&session, 21);
+    let speed: Vec<f64> = session.car[rows.car_rows.clone()]
+        .iter()
+        .map(|sample| (sample.speed / 3.6) as f32 as f64)
+        .collect();
+    assert_eq!(series(&lap.channels, "speed"), &speed);
+    let lap_dist: &Vec<f64> = series(&lap.channels, "lap_dist");
+    assert!(*lap_dist.last().unwrap() > 6900.0 && *lap_dist.last().unwrap() <= 7004.0);
+}
+
+#[test]
+fn an_unknown_f1_lap_is_lap_not_found() {
+    let (_dir, store, _session) = f1_imported();
+    assert!(matches!(
+        read_f1_lap(&store, 9135, 1, 99),
+        Err(ReadError::LapNotFound(99))
+    ));
+    assert!(matches!(
+        read_f1_lap(&store, 9135, 16, 21),
+        Err(ReadError::SessionNotFound)
+    ));
+}
+
+#[test]
+fn every_f1_lap_reads_back_with_all_its_samples() {
+    let (_dir, store, session) = f1_imported();
+    for rows in crate::openf1::laps::split_laps(&session) {
+        let lap: LapData = read_f1_lap(&store, 9135, 1, rows.number).unwrap();
+        assert_eq!(lap.time.len(), rows.car_rows.len(), "lap {}", rows.number);
+        assert_eq!(
+            lap.position_time.len(),
+            rows.location_rows.len(),
+            "lap {}",
+            rows.number
+        );
+        for channel in &lap.channels {
+            assert_eq!(channel.values.len(), lap.time.len(), "{}", channel.name);
+        }
+        for column in &lap.position {
+            assert_eq!(
+                column.values.len(),
+                lap.position_time.len(),
+                "{}",
+                column.name
+            );
+        }
+    }
+}

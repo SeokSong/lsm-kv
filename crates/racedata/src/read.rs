@@ -5,7 +5,11 @@ use lsm_kv::store::{KeyValue, Store, StoreError};
 
 use crate::chunk::{Chunk, ChunkError, ColumnData, TIME, lookup};
 use crate::import::metadata::{LapMeta, MetadataError, SessionMeta};
-use crate::keys::{SIM_POSITION, SIM_SESSION, SIM_TELEMETRY, lap_range, session_key};
+use crate::keys::{
+    F1_DRIVER, F1_POSITION, F1_TELEMETRY, SIM_POSITION, SIM_SESSION, SIM_TELEMETRY, f1_driver_key,
+    f1_lap_range, f1_session_key, lap_range, session_key,
+};
+use crate::openf1::metadata::{F1DriverMeta, F1SessionMeta};
 
 // one channel of a lap: its catalog name ("speed", "lat", ...) and a value per row
 #[derive(Debug, Clone, PartialEq)]
@@ -25,7 +29,10 @@ pub struct LapData {
     pub time: Vec<f64>,
     // every telemetry column except time, in the order the chunks list them
     pub channels: Vec<Series>,
-    // lat, lon, alt: the same rows as the telemetry
+    // a value per position row: seconds since start_time. sim: the same as time (one row feeds both
+    // streams). F1: OpenF1 samples position at other moments than the car data
+    pub position_time: Vec<f64>,
+    // sim: lat, lon, alt. F1: x, y, z (OpenF1's own units)
     pub position: Vec<Series>,
 }
 
@@ -103,7 +110,77 @@ pub fn read_lap(store: &Store, session: u32, driver: u32, lap: u16) -> Result<La
     Ok(LapData {
         lap: lap_meta,
         start_time,
+        position_time: time.clone(),
         time,
+        channels,
+        position,
+    })
+}
+
+// ---------- F1 (OpenF1) ----------
+
+// one F1 driver in the store, with his session: what an F1 lap picker lists
+#[derive(Debug, Clone, PartialEq)]
+pub struct F1Entry {
+    pub session: F1SessionMeta,
+    pub driver: F1DriverMeta,
+}
+
+// every F1 driver in the store: all the 0x04 keys, each with its session's 0x03
+pub fn list_f1(store: &Store) -> Result<Vec<F1Entry>, ReadError> {
+    let entries: Vec<KeyValue> = store.scan(&[F1_DRIVER], &[F1_DRIVER + 1])?;
+    let mut list: Vec<F1Entry> = Vec::new();
+    for entry in entries {
+        let driver: F1DriverMeta = F1DriverMeta::decode(&entry.value)?;
+        // every driver's session was written by the first import of that session
+        let bytes: Vec<u8> = store
+            .get(&f1_session_key(driver.session_key))?
+            .ok_or(ReadError::SessionNotFound)?;
+        let session: F1SessionMeta = F1SessionMeta::decode(&bytes)?;
+        list.push(F1Entry { session, driver });
+    }
+    Ok(list)
+}
+
+// one F1 driver's metadata (0x04). SessionNotFound when he isn't in the store
+pub fn read_f1_driver(store: &Store, session: u32, driver: u16) -> Result<F1DriverMeta, ReadError> {
+    let bytes: Vec<u8> = store
+        .get(&f1_driver_key(session, driver))?
+        .ok_or(ReadError::SessionNotFound)?;
+    Ok(F1DriverMeta::decode(&bytes)?)
+}
+
+// one F1 lap as arrays: the same LapData as sim
+pub fn read_f1_lap(
+    store: &Store,
+    session: u32,
+    driver: u16,
+    lap: u16,
+) -> Result<LapData, ReadError> {
+    let meta: F1DriverMeta = read_f1_driver(store, session, driver)?;
+    let lap_meta: LapMeta = meta
+        .laps
+        .iter()
+        .find(|entry| entry.number == lap)
+        .ok_or(ReadError::LapNotFound(lap))?
+        .clone();
+
+    let (tel_start, tel_end) = f1_lap_range(F1_TELEMETRY, session, driver, lap);
+    let (tel_time, channels) = join(&store.scan(&tel_start, &tel_end)?)?;
+    let (pos_start, pos_end) = f1_lap_range(F1_POSITION, session, driver, lap);
+    let (pos_time, position) = join(&store.scan(&pos_start, &pos_end)?)?;
+
+    // no pos_time == tel_time check: OpenF1 samples position at other moments than the car
+    // data, so each stream keeps its own times, both counted from the lap's start
+    let start_time: f64 = lap_meta.start_time.unwrap_or(tel_time[0]);
+    let time: Vec<f64> = tel_time.iter().map(|t| t - start_time).collect();
+    let position_time: Vec<f64> = pos_time.iter().map(|t| t - start_time).collect();
+
+    Ok(LapData {
+        lap: lap_meta,
+        start_time,
+        time,
+        position_time,
         channels,
         position,
     })

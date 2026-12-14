@@ -2,7 +2,7 @@
 // these. the saved session: Verstappen, Spa 2023 qualifying, laps 12 (pit out), 13, 21 (pole)
 use super::*;
 use crate::chunk::{STEERING, max_rows};
-use crate::openf1::laps::{SectorCut, sector_starts, split_laps};
+use crate::openf1::laps::{sector_starts, split_laps};
 use std::path::Path;
 
 const SPA: [f64; 2] = [0.3231, 0.7244];
@@ -41,23 +41,23 @@ fn ids(chunk: &Chunk) -> Vec<u16> {
 fn a_laps_sectors_split_its_rows_with_none_lost_or_doubled() {
     let session: CachedSession = session();
     let lap: F1Lap = pole(&session);
-    for cut in [SectorCut::Lines, SectorCut::Official] {
-        let starts: Vec<i64> = sector_starts(&lap, &session.car_us, cut, &SPA);
+    {
+        let starts: Vec<i64> = sector_starts(&lap, &session.car_us, &SPA);
         let sectors: Vec<Range<usize>> = (1..=3)
             .map(|sector| sector_rows(&session.car_us, lap.car_rows.clone(), &starts, sector))
             .collect();
         // back to back, covering the lap
-        assert_eq!(sectors[0].start, lap.car_rows.start, "{cut:?}");
-        assert_eq!(sectors[0].end, sectors[1].start, "{cut:?}");
-        assert_eq!(sectors[1].end, sectors[2].start, "{cut:?}");
-        assert_eq!(sectors[2].end, lap.car_rows.end, "{cut:?}");
+        assert_eq!(sectors[0].start, lap.car_rows.start);
+        assert_eq!(sectors[0].end, sectors[1].start);
+        assert_eq!(sectors[1].end, sectors[2].start);
+        assert_eq!(sectors[2].end, lap.car_rows.end);
         // every row where sector_of says
         for (n, rows) in sectors.iter().enumerate() {
             for row in rows.clone() {
                 assert_eq!(
                     sector_of(session.car_us[row], &starts) as usize,
                     n + 1,
-                    "{cut:?} row {row}"
+                    "row {row}"
                 );
             }
         }
@@ -69,7 +69,7 @@ fn location_rows_split_by_the_same_times() {
     // position samples are at other moments than car samples: cut by the same sector starts
     let session: CachedSession = session();
     let lap: F1Lap = pole(&session);
-    let starts: Vec<i64> = sector_starts(&lap, &session.car_us, SectorCut::Official, &SPA);
+    let starts: Vec<i64> = sector_starts(&lap, &session.car_us, &SPA);
     let total: usize = (1..=3)
         .map(|sector| {
             sector_rows(
@@ -115,7 +115,7 @@ fn an_openf1_sector_is_one_chunk() {
     // ~3.8 Hz: the longest sector of the saved laps is far under max_rows
     let session: CachedSession = session();
     for lap in split_laps(&session) {
-        let starts: Vec<i64> = sector_starts(&lap, &session.car_us, SectorCut::Official, &SPA);
+        let starts: Vec<i64> = sector_starts(&lap, &session.car_us, &SPA);
         for sector in 1..=3 {
             let rows: Range<usize> =
                 sector_rows(&session.car_us, lap.car_rows.clone(), &starts, sector);
@@ -239,7 +239,7 @@ fn position_is_time_and_x_y_z() {
 
 #[test]
 fn every_sector_of_every_lap_builds_and_encodes() {
-    // both streams, both cuts: what the import will do
+    // both streams: what the import does
     let session: CachedSession = session();
     let telemetry_types: Vec<_> = telemetry_chunk(
         &session,
@@ -254,8 +254,8 @@ fn every_sector_of_every_lap_builds_and_encodes() {
     .collect();
     let max: usize = max_rows(&telemetry_types);
     for lap in split_laps(&session) {
-        for cut in [SectorCut::Lines, SectorCut::Official] {
-            let starts: Vec<i64> = sector_starts(&lap, &session.car_us, cut, &SPA);
+        {
+            let starts: Vec<i64> = sector_starts(&lap, &session.car_us, &SPA);
             for sector in 1..=3 {
                 for rows in split(
                     sector_rows(&session.car_us, lap.car_rows.clone(), &starts, sector),

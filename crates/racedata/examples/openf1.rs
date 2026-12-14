@@ -4,10 +4,9 @@
 //!   cargo run -p racedata --example openf1 -- meetings 2023                       the year's race weekends
 //!   cargo run -p racedata --example openf1 -- sessions 1216                       a weekend's sessions
 //!   cargo run -p racedata --example openf1 -- drivers 9135                        who drove in a session
-//!   cargo run -p racedata --example openf1 -- import <store dir> 9135 1 [lines|official]
+//!   cargo run -p racedata --example openf1 -- import <store dir> 9135 1
 //!
-//! downloads are cached in crates/racedata/data/openf1/ (git ignored). to compare the two sector
-//! cuts, import the same driver into two store folders, one per cut
+//! downloads are cached in crates/racedata/data/openf1/ (git ignored)
 
 use std::path::{Path, PathBuf};
 
@@ -16,10 +15,9 @@ use lsm_kv::store::Store;
 use racedata::keys::f1_driver_key;
 use racedata::openf1::fetch::{self, http_get};
 use racedata::openf1::import::{F1ImportError, import_openf1};
-use racedata::openf1::laps::SectorCut;
 use racedata::openf1::metadata::F1DriverMeta;
 
-const USAGE: &str = "usage: openf1 meetings <year> | sessions <meeting> | drivers <session> | import <store dir> <session> <driver> [lines|official]";
+const USAGE: &str = "usage: openf1 meetings <year> | sessions <meeting> | drivers <session> | import <store dir> <session> <driver>";
 const CACHE: &str = "crates/racedata/data/openf1";
 
 fn main() {
@@ -69,23 +67,18 @@ fn main() {
             let store_dir: PathBuf = PathBuf::from(arg(1).unwrap_or_else(|| usage()));
             let session: u32 = number(2);
             let driver: u16 = number(3) as u16;
-            let cut: SectorCut = match arg(4).unwrap_or("lines") {
-                "lines" => SectorCut::Lines,
-                "official" => SectorCut::Official,
-                _ => usage(),
-            };
-            import(&store_dir, session, driver, cut);
+            import(&store_dir, session, driver);
         }
         _ => usage(),
     }
 }
 
-fn import(store_dir: &Path, session: u32, driver: u16, cut: SectorCut) {
+fn import(store_dir: &Path, session: u32, driver: u16) {
     let downloaded: usize = fetch::fetch(Path::new(CACHE), session, driver).expect("fetch");
     println!("fetched {downloaded} new files into {CACHE}/{session}/");
 
     let store: Store = Store::open(store_dir, Config::default()).expect("open the store");
-    match import_openf1(&store, Path::new(CACHE), session, driver, cut) {
+    match import_openf1(&store, Path::new(CACHE), session, driver) {
         Ok(summary) => println!(
             "imported: {} laps ({} complete), {} chunks, {} KB{}",
             summary.laps,

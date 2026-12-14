@@ -20,9 +20,9 @@ fn session_meta() -> F1SessionMeta {
     F1SessionMeta::new(&session(), &spa(), 7004.0)
 }
 
-fn driver_meta(cut: SectorCut) -> F1DriverMeta {
+fn driver_meta() -> F1DriverMeta {
     let session: CachedSession = session();
-    F1DriverMeta::new(&session, &split_laps(&session), cut)
+    F1DriverMeta::new(&session, &split_laps(&session))
 }
 
 fn lap(meta: &F1DriverMeta, number: u16) -> &LapMeta {
@@ -67,7 +67,7 @@ fn session_metadata_round_trips() {
 
 #[test]
 fn driver_metadata() {
-    let meta: F1DriverMeta = driver_meta(SectorCut::Official);
+    let meta: F1DriverMeta = driver_meta();
     assert_eq!(meta.version, VERSION);
     assert_eq!(meta.source, "openf1");
     assert_eq!(meta.session_key, 9135);
@@ -78,28 +78,21 @@ fn driver_metadata() {
 }
 
 #[test]
-fn the_cut_used_is_written_down() {
-    assert_eq!(driver_meta(SectorCut::Official).sector_cut, "official");
-    assert_eq!(driver_meta(SectorCut::Lines).sector_cut, "lines");
-    assert_eq!(cut_name(SectorCut::Lines), "lines");
-    assert_eq!(cut_name(SectorCut::Official), "official");
+fn the_sector_cut_is_written_down_as_lines() {
+    // one cut since Dec 3 (the lines, like sim). the field stays so a stored value says which
+    assert_eq!(driver_meta().sector_cut, "lines");
 }
-
 #[test]
 fn every_lap_is_listed() {
-    let numbers: Vec<u16> = driver_meta(SectorCut::Lines)
-        .laps
-        .iter()
-        .map(|lap| lap.number)
-        .collect();
+    let numbers: Vec<u16> = driver_meta().laps.iter().map(|lap| lap.number).collect();
     assert_eq!(numbers, vec![12, 13, 21]);
 }
 
 #[test]
-fn a_complete_lap_has_its_official_times_whichever_cut() {
-    // the cut only decides where chunks are split: sector times are always F1's own timing
-    for cut in [SectorCut::Lines, SectorCut::Official] {
-        let meta: F1DriverMeta = driver_meta(cut);
+fn a_complete_lap_has_its_official_times() {
+    // the lines only decide where chunks are split: sector times are always F1's own timing
+    {
+        let meta: F1DriverMeta = driver_meta();
         let pole: &LapMeta = lap(&meta, 21);
         assert!(pole.complete);
         assert!(!pole.pit_lap);
@@ -113,7 +106,7 @@ fn a_complete_lap_has_its_official_times_whichever_cut() {
 #[test]
 fn a_pit_out_lap_is_flagged_with_no_times() {
     // like an incomplete sim lap: no lap or sector times
-    let meta: F1DriverMeta = driver_meta(SectorCut::Official);
+    let meta: F1DriverMeta = driver_meta();
     let pit_out: &LapMeta = lap(&meta, 12);
     assert!(pit_out.pit_lap);
     assert!(!pit_out.complete);
@@ -124,22 +117,22 @@ fn a_pit_out_lap_is_flagged_with_no_times() {
 #[test]
 fn start_time_is_seconds_since_the_session_start() {
     // lap 21 started 16:14:44.730, the session 15:00:00: 1 h 14 min 44.730 s in
-    let meta: F1DriverMeta = driver_meta(SectorCut::Lines);
+    let meta: F1DriverMeta = driver_meta();
     let start: f64 = lap(&meta, 21).start_time.unwrap();
     assert!((start - 4484.730).abs() < 1e-6, "{start}");
 }
 
 #[test]
 fn driver_metadata_round_trips() {
-    for cut in [SectorCut::Lines, SectorCut::Official] {
-        let meta: F1DriverMeta = driver_meta(cut);
+    {
+        let meta: F1DriverMeta = driver_meta();
         assert_eq!(F1DriverMeta::decode(&meta.encode().unwrap()).unwrap(), meta);
     }
 }
 
 #[test]
 fn the_text_is_readable_toml() {
-    let text: String = String::from_utf8(driver_meta(SectorCut::Lines).encode().unwrap()).unwrap();
+    let text: String = String::from_utf8(driver_meta().encode().unwrap()).unwrap();
     assert!(text.contains("source = \"openf1\""), "{text}");
     assert!(text.contains("sector_cut = \"lines\""), "{text}");
     assert!(text.contains("full_name = \"Max VERSTAPPEN\""), "{text}");
@@ -157,7 +150,7 @@ fn decode_refuses_a_version_it_does_not_know() {
         F1SessionMeta::decode(session.as_bytes()),
         Err(MetadataError::UnknownVersion(2))
     ));
-    let driver: String = String::from_utf8(driver_meta(SectorCut::Lines).encode().unwrap())
+    let driver: String = String::from_utf8(driver_meta().encode().unwrap())
         .unwrap()
         .replace("version = 1", "version = 2");
     assert!(matches!(
