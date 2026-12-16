@@ -641,3 +641,11 @@ svg.outline text {
 .analysis-title .switch:hover {
   background: #262a31;
 }
+
+/* RPM under the gears: both laps side by side */
+.gears .rpm {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}

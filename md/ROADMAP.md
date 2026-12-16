@@ -20,7 +20,7 @@ If none: it waits. Examples that wait for now: group commit, `Mutex` vs `RwLock`
 | # | Milestone | Done when | Status |
 |---|---|---|---|
 | 0 | The store | WAL, memtables, flush, SSTables, manifest, recovery, merge iterator, bulk load | Done (Nov 16) |
-| 1 | First demo | My W13 lap at Spa against Verstappen's 2023 lap on the v1 comparison screen (PRODUCT.md): map with both cars, delta, speed, throttle, brake, gear, RPM, steering, inputs widget, shared cursor, sector times | On screen Dec 16 (PR #34): steps 1-6 done. RPM isn't a chart (left out when the charts were picked), the rest is there |
+| 1 | First demo | My W13 lap at Spa against Verstappen's 2023 lap on the v1 comparison screen (PRODUCT.md): map with both cars, delta, speed, throttle, brake, gear, RPM, steering, inputs widget, shared cursor, sector times | Done Dec 16 (PRs #34-#35): every item on screen in the app |
 | 2 | Sharing | A friend exports a session, I import it, we compare | |
 | 3 | Store depth | Leveled compaction + its thread, `kill -9` crash tests, property tests | |
 | 4 | Ship to friends | Windows build + CI, installer, `.ibt` folder picker, session list | |

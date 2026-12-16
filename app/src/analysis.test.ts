@@ -36,8 +36,8 @@ const comparison = (over: Partial<Comparison> = {}): Comparison => ({
   step_m: 10,
   grid: [0, 10, 20, 30, 40],
   delta: [0, 0.1, 0.2, -0.1, 0],
-  target: lap({ speed: [10, 20, 30, 40, 50], throttle: [1, 0.5, 0, 0, 1], brake: [0, 0, 1, 0, 0], gear: [3, 3, 2, 2, 3], steering: [0, Math.PI / 18, 0, 0, 0] }),
-  comparison: lap({ speed: [10, 10, 10, 10, 10], throttle: [1, 1, 1, 1, 1], brake: [0, 0, 0, 0, 0], gear: [3, 3, 3, 3, 3] }, { source: "f1" }),
+  target: lap({ speed: [10, 20, 30, 40, 50], throttle: [1, 0.5, 0, 0, 1], brake: [0, 0, 1, 0, 0], gear: [3, 3, 2, 2, 3], steering: [0, Math.PI / 18, 0, 0, 0], rpm: [9000, 10000, 8000, 7000, 11000] }),
+  comparison: lap({ speed: [10, 10, 10, 10, 10], throttle: [1, 1, 1, 1, 1], brake: [0, 0, 0, 0, 0], gear: [3, 3, 3, 3, 3], rpm: [9500, 9500, 9500, 9500, 9500] }, { source: "f1" }),
   full_track: segment("full", 0, 40),
   segments: [segment("S0", 0, 10), segment("T1", 10, 25), segment("S1", 25, 40)],
   line_distance: [0, 0.64, -1.2, 0, 0],
@@ -118,13 +118,24 @@ describe("playback", () => {
 describe("the charts", () => {
   it("come in the picked order, in km/h, % and degrees", () => {
     const specs = chartSpecs(comparison());
-    expect(specs.map((s) => s.key)).toEqual(["speed", "throttle", "brake", "gear", "steering", "radius", "line"]);
+    expect(specs.map((s) => s.key)).toEqual(["speed", "throttle", "brake", "gear", "rpm", "steering", "radius", "line"]);
     const speed = specs[0];
     expect(speed.target[1]).toBe(72);
     expect(speed.comparison?.[1]).toBe(36);
     expect(specs.find((s) => s.key === "throttle")?.target[1]).toBe(50);
     expect(specs.find((s) => s.key === "steering")?.target[1]).toBeCloseTo(10, 9);
     expect(specs.find((s) => s.key === "gear")?.stepped).toBe(true);
+  });
+  it("RPM as it is, the difference at the cursor", () => {
+    const rpm = chartSpecs(comparison()).find((s) => s.key === "rpm")!;
+    expect(rpm.target).toEqual([9000, 10000, 8000, 7000, 11000]);
+    expect(cursorValues(rpm, 1)).toEqual({ big: 500, target: 10000, comparison: 9500 });
+  });
+  it("no RPM chart when neither lap has it", () => {
+    const c = comparison();
+    delete c.target.channels.rpm;
+    delete c.comparison.channels.rpm;
+    expect(chartSpecs(c).some((s) => s.key === "rpm")).toBe(false);
   });
   it("steering against an F1 lap has one line, no line distance without a map", () => {
     const specs = chartSpecs(comparison({ line_distance: null }));
