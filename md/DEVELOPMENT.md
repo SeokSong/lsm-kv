@@ -1,6 +1,6 @@
 # Development
 
-**Status:** All building, testing, linting, and benchmarking happens in a Linux container (Nov 16). Linux is the target, the Mac only runs the editor and Docker.
+**Status:** All building, testing, linting, and benchmarking happens in a Linux container (Nov 16). Linux is the target, the Mac only runs the editor and Docker. Exception (Dec 16): the desktop app's window (`app/src-tauri`) builds and runs natively on the Mac, it needs a desktop ([APP.md](APP.md)).
 
 ## Why a container
 
