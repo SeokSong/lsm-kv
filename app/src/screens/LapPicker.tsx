@@ -122,15 +122,23 @@ interface Props {
   // both picked, the comparison loading
   comparing: boolean;
   ready: boolean;
+  // both sides are the same lap
+  same: boolean;
 }
 
 // screen 3: the two sides, what's happening, and OpenF1 downloads
-export function LapPicker({ track, data, sides, comparing, ready }: Props) {
+export function LapPicker({ track, data, sides, comparing, ready, same }: Props) {
   return (
     <div className="picker">
       {sides}
       <div className="compare-row muted">
-        {comparing ? "Loading the comparison…" : ready ? "" : "Pick a lap on each side to compare them."}
+        {comparing
+          ? "Loading the comparison…"
+          : same
+            ? "Both sides are the same lap: pick a different one."
+            : ready
+              ? ""
+              : "Pick a lap on each side to compare them."}
       </div>
       <F1Fetch circuit={data.circuit} trackName={track.track_name} stored={data.stored} onLoaded={data.reloadStored} />
     </div>

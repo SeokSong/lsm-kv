@@ -40,13 +40,16 @@ export function Compare({ track, from, onMessage, onAnalysis }: Props) {
   const targetKey = keyOf(target);
   const comparisonKey = keyOf(comparison);
 
+  // the same lap on both sides (on the way to another pick): nothing to compare, said in place.
   // both laps picked: compare them, again whenever the pair changes. a pair picked while the
   // last one is still loading wins
-  const pair = targetKey && comparisonKey ? JSON.stringify([targetKey, comparisonKey]) : null;
+  const same = targetKey != null && comparisonKey != null && JSON.stringify(targetKey) === JSON.stringify(comparisonKey);
+  const pair = targetKey && comparisonKey && !same ? JSON.stringify([targetKey, comparisonKey]) : null;
   const latest = useRef<string | null>(null);
   useEffect(() => {
     latest.current = pair;
-    if (!targetKey || !comparisonKey) return;
+    // nothing to compare now: a load still running is no longer wanted
+    if (!pair || !targetKey || !comparisonKey) return setComparing(false);
     setComparing(true);
     api
       .compare(targetKey, comparisonKey)
@@ -73,7 +76,9 @@ export function Compare({ track, from, onMessage, onAnalysis }: Props) {
   );
 
   if (!opened) {
-    return <LapPicker track={track} data={data} sides={sides(from != null)} comparing={comparing} ready={pair != null} />;
+    return (
+      <LapPicker track={track} data={data} sides={sides(from != null)} comparing={comparing} ready={pair != null} same={same} />
+    );
   }
   return (
     <Analysis
@@ -87,7 +92,13 @@ export function Compare({ track, from, onMessage, onAnalysis }: Props) {
           <div className="lap-panel">
             {sides(false)}
             <div className="compare-row muted">
-              {comparing ? "Loading the comparison…" : pair ? "" : "Pick a lap on each side to compare them."}
+              {comparing
+                ? "Loading the comparison…"
+                : same
+                  ? "Both sides are the same lap: pick a different one."
+                  : pair
+                    ? ""
+                    : "Pick a lap on each side to compare them."}
             </div>
           </div>
         ) : null

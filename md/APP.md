@@ -47,7 +47,7 @@ Target lap 2:04.773 vs Comparison lap 1:46.168 ▾ = +18.605s · segment, m · c
 |---|---|
 | Segment bar | Target - comparison per segment (red: target slower). A click zooms the map and every chart to it, FULL TRACK back out. ‹ › step through |
 | LAPS, or the laps in the title | The lap panel: both sides' pickers over the screen. A changed lap reloads the analysis in place |
-| Map | A grey 12 m band along the target's line (no real track edges yet), the target solid blue, the comparison dashed red, a dot per car. F1 against sim: the fitted line, with a note |
+| Map | A grey 12 m band along the target's line (no real track edges yet), the target solid blue, the comparison dashed red, a dot per car. F1 against sim: the fitted line, with a note. The cars are HTML dots over the SVG: WebKit left moving SVG circles behind (a second dot, slivers along the path) |
 | Inputs | Steering wheel (the target's, OpenF1 has none), throttle and brake bars (blue / red), both gears |
 | Charts | uPlot, x in meters: speed (km/h), throttle, brake (%), gear, steering (degrees), turn radius (m), line distance (m, marks at 0.5 / 1 m). Each with a label column: the difference at the cursor big, both laps' values under it |
 | Cursor | One for every chart and the map, a grid index. Stays where it was when the mouse leaves (VRS) |
