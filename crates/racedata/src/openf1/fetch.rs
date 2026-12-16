@@ -150,6 +150,14 @@ pub fn sessions(meeting: u32, get: &mut Get) -> Result<Vec<Session>, FetchError>
     )
 }
 
+// every session held at a circuit (all years): the app's F1 picker, from the track
+pub fn sessions_at(circuit: u32, get: &mut Get) -> Result<Vec<Session>, FetchError> {
+    list(
+        url("sessions", &[("circuit_key", circuit.to_string())]),
+        get,
+    )
+}
+
 // who drove in a session
 pub fn drivers(session: u32, get: &mut Get) -> Result<Vec<Driver>, FetchError> {
     list(url("drivers", &[("session_key", session.to_string())]), get)

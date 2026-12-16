@@ -8,6 +8,10 @@ edition.workspace = true
 [lib]
 bench = false
 
+[features]
+# ibt::test_file for other crates' tests (crates/app-core)
+test-support = []
+
 [dependencies]
 lsm-kv = { workspace = true }
 serde = { workspace = true }

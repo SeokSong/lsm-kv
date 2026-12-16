@@ -1,0 +1,18 @@
+[package]
+name = "app-core"
+version.workspace = true
+edition.workspace = true
+
+# no benchmarks (see crates/racedata/Cargo.toml)
+[lib]
+bench = false
+
+[dependencies]
+lsm-kv = { workspace = true }
+racedata = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+racedata = { workspace = true, features = ["test-support"] }
+tempfile = { workspace = true }
