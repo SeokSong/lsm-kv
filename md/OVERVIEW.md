@@ -93,6 +93,7 @@ Cargo workspace, two crates (split Nov 18):
 | Tracks | Which tracks match across sources, official F1 sector lines | Spa + Red Bull Ring (Nov 17) | [TRACKS.md](TRACKS.md) |
 | Column chunks | The value format: samples as columns, self describing, channel catalog | Done (Nov 17): 15 tests | [CHUNK.md](CHUNK.md) |
 | Bulk load | Loads a finished session straight into SSTables, one seq, all or nothing, refuses overlaps | Done (PR 4e): 19 tests, ~25x faster than puts in the container | [BULK_LOAD.md](BULK_LOAD.md) |
+| Delete session | Drops a whole session's files from the manifest, no tombstones. F1 deletes the whole session, every driver | Done (Dec 16): `Store::drop_ranges` (26 tests), `racedata::delete` (14 tests), delete command with a confirmation | [DELETE.md](DELETE.md) |
 | Merge iterator | Reads memtables + SSTables as one sorted stream, newest seq per key, checks its inputs are sorted | Done (PR 4b): heap merge, data contract checks, benchmark (11 tests) | [MERGE.md](MERGE.md) |
 | Compaction | Merges SSTables, keeps the newest version of each key | Designed (Nov 16): leveled, output split by namespace + session, own thread. Core in PR 4c | [COMPACTION.md](COMPACTION.md) |
 | Manifest | List of live SSTables and the current WAL, the source of truth on startup | Done: whole-file rewrite with CRC, tmp + rename, file naming, obsolete files (29 tests). Used by the Store | [MANIFEST.md](MANIFEST.md) |
@@ -133,10 +134,11 @@ Cargo workspace, two crates (split Nov 18):
     - Lap comparison prototype (`prototype/`): the v1 screen in Python, W13 lap 1 vs lap 2 with the stops showing in the delta
     - OpenF1 import: any 2023+ session, one driver at a time, cached downloads, sectors at the lap-fraction lines (`examples/openf1.rs`)
     - F1 laps in the comparison: my W13 lap at Spa against Verstappen's 2023 pole lap on screen (the first demo, in the prototype). Any two laps compare, except a lap against itself
-    - 434 unit tests (210 store, 224 racedata) + 37 Python tests for the prototype, CI on Linux and macOS
+    - Delete session: `Store::drop_ranges` drops a session's files in one manifest save, `racedata::delete` for sim and F1, `examples/delete.rs` asks before deleting
+    - 474 unit tests (236 store, 238 racedata) + 37 Python tests for the prototype, CI on Linux and macOS
     - Benchmarks on Mac: crc32fast is 3-4x faster than crc32c, fsync is ~99.9% of a put (~3 ms, ~350 appends/s), memtable get allocation costs nothing measurable (copy ~0.2 us per 2 KB), a full 32 MiB SSTable flush takes ~40 ms, bloom makes missing-key gets ~9x faster
 - Next ([ROADMAP.md](ROADMAP.md))
-    - Delete session (a store feature), then the lap math in Rust and the UI in Tauri + uPlot
+    - The lap math in Rust, then the UI in Tauri + uPlot
     - Later: export, Windows support, compaction core (4c) and thread (4d)
 
 ## Milestones

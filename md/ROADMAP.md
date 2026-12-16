@@ -39,6 +39,7 @@ If none: it waits. Examples that wait for now: group commit, `Mutex` vs `RwLock`
 
 ## Milestones 2-4, rough order
 
+- Delete a session: done Dec 16 ([DELETE.md](DELETE.md))
 - Export a session (milestone 2)
 - Windows support (`seek_read`, no directory fsync, Windows CI). Before compaction's thread (milestone 3-4)
 - Compaction core (4c), then its thread (4d)

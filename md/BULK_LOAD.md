@@ -24,7 +24,7 @@ let info = ingest.commit()?;         // IngestInfo { seq, files, entries, bytes 
 | Seqs | One seq for the whole ingest, reserved at `begin_ingest` | Keys are unique inside an ingest and nothing existing overlaps it, so one seq is enough. The import counts as one write |
 | Atomicity | `commit` lists every file in one manifest save | Never half a session: a crash before the save leaves no trace, after it the whole session is there |
 | Overlaps | Refused at commit: active memtable, frozen memtables, SSTables | Importing the same session twice fails with `Overlaps` instead of mixing two copies |
-| File splits | New file when the first `split_prefix_len` key bytes change (5 = namespace + session), or at `target_file_bytes` (32 MiB) | Each session gets its own files, ready to export. The compaction design's split rule |
+| File splits | New file when the first `split_prefix_len` key bytes change (5 = namespace + session), or at `target_file_bytes` (32 MiB) | Each session gets its own files, ready to export or delete whole ([DELETE.md](DELETE.md)). The compaction design's split rule |
 | Puts only | No tombstones | Nothing existing can overlap an ingest, so a tombstone would never hide anything |
 
 ## Steps
