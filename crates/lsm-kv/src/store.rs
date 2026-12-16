@@ -1,3 +1,4 @@
+mod drop_range;
 mod error;
 mod ingest;
 
@@ -19,7 +20,8 @@ use crate::merge::{Source, memtable_range_source, merge};
 use crate::sstable::{SstInfo, SstLookup, SstReader, SstWriter};
 use crate::wal::{self, Op, Record, WalError, WalWriter};
 
-pub use error::{IngestError, StoreError};
+pub use drop_range::DropInfo;
+pub use error::{DropError, IngestError, StoreError};
 pub use ingest::{Ingest, IngestInfo};
 
 // the single WAL file from before segments. a directory with one of these and no

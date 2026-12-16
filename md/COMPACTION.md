@@ -56,6 +56,7 @@
     - Never an L0 file newer than the oldest frozen memtable still waiting to flush (rule 13, [CONCURRENCY.md](CONCURRENCY.md)). A retried flush could otherwise put older data in L0 after newer data moved to L1
     - L(n) -> L(n+1): one file plus the files it overlaps in the next level
     - No overlap in the next level: trivial move
+- Output files never mix sessions: a new file whenever namespace + session (the first `split_prefix_len` bytes) change, as bulk load does. Delete session depends on it: `drop_ranges` refuses a file that sticks out of the session's ranges ([DELETE.md](DELETE.md))
 
 ## Merge
 
@@ -123,6 +124,7 @@
 - Planned
     - Merge: newest seq wins, tombstones hide older values, dropped only at the bottom level
     - Output splitting at namespace and session boundaries
+    - Delete session still works after a compaction (each session's files dropped whole, no `Straddles`)
     - Trivial move when nothing overlaps
     - Rule 13: a retried older memtable flushed after a newer one was compacted still reads the newest value
     - Crash before / after the manifest save, nothing lost, no garbage
@@ -130,7 +132,7 @@
 
 ## Open questions
 
-- Whole-session delete without tombstones: drop the session's files from the manifest (RocksDB `DeleteFilesInRange`). After compaction works
+- Whole-session delete without tombstones: done before compaction (PR #31, [DELETE.md](DELETE.md)). With levels, `drop_ranges` must look at every level
 - L0 stall threshold: only if benchmarks show L0 piling up
 - Sim data namespaces and how their session ids are made (reach goal, DESIGN.md)
 

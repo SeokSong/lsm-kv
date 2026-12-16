@@ -14,6 +14,7 @@
     - Reads them and stores the user's laps in lsm-kv, embedded in the app
     - Fetches real F1 laps from OpenF1 when a comparison needs them (2023 and later)
     - Shows the comparison: track map, delta trace, channel charts
+- Deleting a session: pick it in the session list, a confirmation window shows what goes. For an F1 session it must say it's the whole session for EVERY driver imported from it, not just one, and list them ([DELETE.md](DELETE.md))
 - Sharing with friends is by file
     - Export a session (or a lap) to a file, send it however you like (Discord, a drive)
     - The friend imports it, it goes into their store next to their own laps

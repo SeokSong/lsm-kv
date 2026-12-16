@@ -97,6 +97,7 @@ Newest first, the first `Found` or `Deleted` wins:
 | `Failed` | A flush, manifest save, or WAL write failed earlier, writes are refused (reads still work). Also a poisoned lock |
 | `Closed` | `close` was called, writes are refused (reads still work) |
 | `Ingest(IngestError)` | A bulk load was refused: `OutOfOrder`, `Empty`, `Overlaps`, `Aborted`. Nothing it wrote is left |
+| `Drop(DropError)` | A `drop_ranges` was refused: `EmptyRange`, `Straddles`, `Unflushed`. Nothing changed. See [DELETE.md](DELETE.md) |
 | `Merge(MergeError)` | A scan's merge stopped: an SSTable read failed (I/O, corruption), or a source was out of order or had a duplicate seq (a bug) |
 
 - `open` takes an already parsed `Config`, so config errors never reach the store
@@ -111,6 +112,7 @@ Newest first, the first `Found` or `Deleted` wins:
 - `close(&self) -> Result<(), StoreError>`: stop writes, finish queued flushes, join the flush thread, return the flush error that failed the store. Safe to call twice. `Drop` calls it too (errors dropped)
 - `stats(&self) -> StoreStats { stalls, stall_time, flushes, failed_flush_attempts, ingests }`
 - `begin_ingest(&self) -> Result<Ingest, StoreError>`, then `Ingest::put(key, value)` and `Ingest::commit() -> IngestInfo`: bulk load, see [BULK_LOAD.md](BULK_LOAD.md)
+- `drop_ranges(&self, ranges: &[(Vec<u8>, Vec<u8>)]) -> Result<DropInfo, StoreError>`: drops every SSTable whose keys all lie inside one range, one manifest save. How a session is deleted, see [DELETE.md](DELETE.md)
 - `last_seq(&self) -> u64`: seq of the newest write, 0 before the first one
 - `sstable_count(&self) -> usize`, `dir(&self) -> &Path`
 - For tests only: open without a flush thread, swap by hand, run a flush up to any `FlushStep`, pause the flush thread, make the next N flushes fail
@@ -129,6 +131,7 @@ Newest first, the first `Found` or `Deleted` wins:
 - Scan (10 tests): empty and reversed ranges, start included / end excluded, keys across every layer, newest value wins, tombstones in every layer, SSTables outside the range skipped (proven by corrupting one), every flush step, later writes, one sector out of several laps, scans + puts from many threads. Table in [SCAN.md](SCAN.md)
 - Open refuses: missing manifest with store files (files untouched), old `wal.log`, SSTable with the wrong size
 - Cleanup: unlisted `.sst`, `.wal`, `.tmp` files deleted at open, other files left alone, leftover `MANIFEST.tmp` from a crash during the first open
+- `drop_ranges`: 26 more tests in `store/drop_range/tests.rs`, listed in [DELETE.md](DELETE.md)
 - Checked that the tests can fail: with the cleanup at open turned off, the crash and cleanup tests fail. Holding the manifest lock while waiting for queue space deadlocks the store and the backpressure test fails after 5 s
 
 ## Open questions
@@ -139,4 +142,4 @@ Newest first, the first `Found` or `Deleted` wins:
 
 ## See also
 
-[WAL.md](WAL.md) · [MEMTABLE.md](MEMTABLE.md) · [FLUSH.md](FLUSH.md) · [MANIFEST.md](MANIFEST.md) · [CONCURRENCY.md](CONCURRENCY.md) · [CONFIG.md](CONFIG.md) · [RECOVERY.md](RECOVERY.md)
+[WAL.md](WAL.md) · [MEMTABLE.md](MEMTABLE.md) · [FLUSH.md](FLUSH.md) · [MANIFEST.md](MANIFEST.md) · [CONCURRENCY.md](CONCURRENCY.md) · [CONFIG.md](CONFIG.md) · [RECOVERY.md](RECOVERY.md) · [DELETE.md](DELETE.md)
