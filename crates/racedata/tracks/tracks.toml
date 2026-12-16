@@ -14,6 +14,22 @@ openf1_circuit_key = 7
 # 2023 Belgian GP, session 9141, drivers 1 16 44, 125 laps, p10-p90 within +-0.001
 f1_sector_lines = [0.3231, 0.7244]
 f1_lap_length_m = 7004.0
+# segments: DRAFT (Dec 16), from the corners in a W13 lap (slowest points, braking, steering).
+# each starts a bit before its braking point. to be checked against the official turn numbers
+segments = [
+    { name = "S0", start = 0.0 },          # the line to La Source
+    { name = "T1", start = 0.030 },        # La Source, braking ~0.037
+    { name = "T2-4", start = 0.140 },      # Eau Rouge, Raidillon (0.159-0.192)
+    { name = "Kemmel", start = 0.200 },    # Kemmel straight
+    { name = "T5-7", start = 0.320 },      # Les Combes, Malmedy, braking ~0.328
+    { name = "T8-9", start = 0.410 },      # Bruxelles, the left after it, braking ~0.416
+    { name = "T10-11", start = 0.530 },    # Pouhon, braking ~0.535
+    { name = "T12-14", start = 0.620 },    # Fagnes, Campus, braking ~0.627
+    { name = "T15", start = 0.690 },       # Stavelot, braking ~0.696
+    { name = "T16", start = 0.725 },       # Courbe Paul Frere (0.734-0.754)
+    { name = "T17", start = 0.860 },       # Blanchimont (0.880-0.891)
+    { name = "T18-19", start = 0.940 },    # the Bus Stop chicane, braking ~0.948
+]
 [[track]]
 name = "Red Bull Ring, Grand Prix"
 iracing_track_ids = [403]
