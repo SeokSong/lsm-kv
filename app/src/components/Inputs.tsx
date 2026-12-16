@@ -1,4 +1,5 @@
 // under the map, at the cursor: the steering wheel, throttle and brake (a bar per lap), the gear
+// and RPM
 import { steeringText } from "../analysis";
 import type { Comparison } from "../types";
 
@@ -28,6 +29,7 @@ export function Inputs({ comparison, at, otherAt }: { comparison: Comparison; at
   const t = comparison.target.channels;
   const c = comparison.comparison.channels;
   const steering = value(t, "steering", at);
+  const rpm = (r: number | null) => (r == null ? "-" : Math.round(r).toLocaleString("en-US"));
   const gear = (g: number | null) => (g == null ? "-" : g === 0 ? "N" : g < 0 ? "R" : String(g));
   return (
     <div className="inputs">
@@ -48,6 +50,10 @@ export function Inputs({ comparison, at, otherAt }: { comparison: Comparison; at
         <span className="target-text">{gear(value(t, "gear", at))}</span>
         <span className="comparison-text">{gear(value(c, "gear", otherAt))}</span>
         <div className="muted small">Gear</div>
+        <div className="rpm small">
+          <span className="target-text">{rpm(value(t, "rpm", at))}</span>
+          <span className="comparison-text">{rpm(value(c, "rpm", otherAt))}</span>
+        </div>
       </div>
     </div>
   );

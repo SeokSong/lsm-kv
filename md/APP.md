@@ -10,7 +10,7 @@ The desktop app: Tauri 2 (a Rust window with a web view) and a React + TypeScrip
 |---|---|---|
 | `crates/app-core` | Everything the app asks for: home rows, sessions, laps, compare, .ibt import, delete, OpenF1 lists and background downloads. Plain Rust, no Tauri | In Docker, with the workspace (33 tests) |
 | `app/src-tauri` | The window: one thin Tauri command per app-core call, the store opened at start | Natively on the Mac. Outside the workspace: Tauri needs a desktop, Docker has none |
-| `app/src` | The UI: screens, `api.ts` (typed commands), `format.ts` (numbers on screen), `analysis.ts` (the analysis screen's math: cursor, zoom, playback clock, charts) | `npm test` (Vitest, 27 tests), `tsc` |
+| `app/src` | The UI: screens, `api.ts` (typed commands), `format.ts` (numbers on screen), `analysis.ts` (the analysis screen's math: cursor, zoom, playback clock, charts) | `npm test` (Vitest, 29 tests), `tsc` |
 
 app-core holds the logic so it can be tested in Docker like the rest. The Tauri layer has no logic of its own to test.
 
@@ -48,8 +48,8 @@ Target lap 2:04.773 vs Comparison lap 1:46.168 ▾ = +18.605s · segment, m · c
 | Segment bar | Target - comparison per segment (red: target slower). A click zooms the map and every chart to it, FULL TRACK back out. ‹ › step through |
 | LAPS, or the laps in the title | The lap panel: both sides' pickers over the screen. A changed lap reloads the analysis in place |
 | Map | A grey 12 m band along the target's line (no real track edges yet), the target solid blue, the comparison dashed red, a dot per car. F1 against sim: the fitted line, with a note. The cars are HTML dots over the SVG: WebKit left moving SVG circles behind (a second dot, slivers along the path) |
-| Inputs | Steering wheel (the target's, OpenF1 has none), throttle and brake bars (blue / red), both gears |
-| Charts | uPlot, x in meters: speed (km/h), throttle, brake (%), gear, steering (degrees), turn radius (m), line distance (m, marks at 0.5 / 1 m). Each with a label column: the difference at the cursor big, both laps' values under it |
+| Inputs | Steering wheel (the target's, OpenF1 has none), throttle and brake bars (blue / red), both gears and RPM |
+| Charts | uPlot, x in meters: speed (km/h), throttle, brake (%), gear, RPM, steering (degrees), turn radius (m), line distance (m, marks at 0.5 / 1 m). Each with a label column: the difference at the cursor big, both laps' values under it |
 | Cursor | One for every chart and the map, a grid index. Stays where it was when the mouse leaves (VRS) |
 | Playback | Play / pause, 0.25x-4x, a slider. A clock in the target's seconds: both cars start the range together, each at its own pace, so the gap shows on the map. With a segment picked it plays that segment |
 
@@ -115,6 +115,6 @@ Every app-core error becomes one sentence the UI shows as it is (`AppError { mes
 | Charts with uPlot (PR #34) | Fast with thousands of points |
 | One cursor in React state, not uPlot's sync | A chart reports the mouse, the screen tells every chart and the map where to draw. uPlot's sync passed zooms on as mouse moves (the cursor jumped to a segment's end) |
 | VRS layout: segment bar, map + inputs left, charts right, playback | Like VRS screen 4 |
-| Chart order: speed, throttle, brake, gear, steering, turn radius, line distance | Picked Dec 16. No time delta chart (the segment bar and title have it) |
+| Chart order: speed, throttle, brake, gear, RPM, steering, turn radius, line distance | Picked Dec 16, RPM added after gear (PR #35). No time delta chart (the segment bar and title have it). RPM and steering only when a lap has them |
 | The analysis opens by itself, no Compare buttons | Picked Dec 16: two laps picked is enough. Session rows are clickable |
 | Picks live in `screens/Compare.tsx`, shared by the picker and the analysis | The lap panel and the picker change the same laps |

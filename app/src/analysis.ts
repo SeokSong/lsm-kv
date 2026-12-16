@@ -159,6 +159,16 @@ export function chartSpecs(c: Comparison): ChartSpec[] {
       stepped: true,
     },
   ];
+  if (ch(c.target, "rpm") ?? ch(c.comparison, "rpm")) {
+    specs.push({
+      key: "rpm",
+      title: "RPM",
+      unit: "",
+      target: ch(c.target, "rpm") ?? [],
+      comparison: ch(c.comparison, "rpm") ?? null,
+      digits: 0,
+    });
+  }
   const steering = ch(c.target, "steering") ?? ch(c.comparison, "steering");
   if (steering) {
     specs.push({
