@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "the main window: the app's own commands and the .ibt file picker",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

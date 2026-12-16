@@ -1,8 +1,11 @@
 # workspace: the database and the race data library on top of it (md/OVERVIEW.md)
 #   crates/lsm-kv    the store: WAL, memtables, SSTables, manifest, merge, bulk load
 #   crates/racedata  sources (.ibt, OpenF1), laps and sectors, column chunks, keys, import
+#   crates/app-core  what the desktop app asks for: lists, compare, import, OpenF1 downloads
+# app/src-tauri (the window) is its own build, outside: it needs a desktop, Docker has none
 [workspace]
-members = ["crates/lsm-kv", "crates/racedata"]
+members = ["crates/lsm-kv", "crates/racedata", "crates/app-core"]
+exclude = ["app/src-tauri"]
 # a virtual workspace has no edition to infer the resolver from, so it's set here
 resolver = "3"
 
@@ -13,6 +16,7 @@ edition = "2024"
 # versions live here once. each crate still lists only what it uses ({ workspace = true })
 [workspace.dependencies]
 lsm-kv = { path = "crates/lsm-kv" }
+racedata = { path = "crates/racedata" }
 crc32fast = "1.5.5"
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.2.1"

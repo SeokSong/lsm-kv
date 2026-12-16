@@ -1,0 +1,17 @@
+# the desktop window: Tauri commands over crates/app-core, nothing else. built natively on the
+# Mac (it needs a desktop, Docker has none), so it's outside the workspace (../../Cargo.toml)
+[package]
+name = "lsm-kv-app"
+version = "0.1.0"
+edition = "2024"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+app-core = { path = "../../crates/app-core" }
+lsm-kv = { path = "../../crates/lsm-kv" }
+racedata = { path = "../../crates/racedata" }
+tauri = { version = "2", features = [] }
+# the .ibt file picker
+tauri-plugin-dialog = "2"

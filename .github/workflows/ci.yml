@@ -36,3 +36,27 @@ jobs:
       # make sure benchmarks still compile, without running them
       - name: build benchmarks
         run: cargo bench --workspace --no-run
+
+  # the app's UI (app/): types and the number formatting. the Tauri window itself builds on the
+  # Mac only (md/APP.md)
+  ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: install
+        run: npm ci
+
+      - name: types
+        run: npx tsc --noEmit
+
+      - name: test
+        run: npx vitest run

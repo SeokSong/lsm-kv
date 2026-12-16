@@ -18,7 +18,7 @@ pub(crate) mod test_lap;
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::import::metadata::SessionMeta;
 use crate::json::Header;
@@ -36,7 +36,7 @@ use segments::{SegmentTime, full_track, segment_lines, segment_times};
 // OpenF1's x / y are about decimeters: Verstappen's Spa lap measures ~69,400 units for 7004 m
 pub const OPENF1_UNITS_TO_M: f64 = 0.1;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     // iRacing, from an .ibt file
@@ -46,7 +46,7 @@ pub enum Source {
 }
 
 // which lap this is. the comparison refuses only one pair: a lap against itself
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LapKey {
     pub source: Source,
     pub session: u32,

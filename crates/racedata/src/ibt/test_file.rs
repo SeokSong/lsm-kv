@@ -7,10 +7,10 @@ use std::ops::Range;
 use super::VarType;
 
 // session start of every test file, the session id of an import
-pub(crate) const START_DATE: i64 = 1_794_869_519;
+pub const START_DATE: i64 = 1_794_869_519;
 
 // the own car is CarIdx 1, "Me: The Driver", id 4242. "Somebody Else" must never be read
-pub(crate) const SESSION_INFO: &str = "---
+pub const SESSION_INFO: &str = "---
 WeekendInfo:
  TrackName: spa 2024 up
  TrackID: 523
@@ -45,14 +45,14 @@ SplitTimeInfo:
 ";
 
 // one channel: a value per row, written as var_type (ints and bools are cast from the f64)
-pub(crate) struct TestChannel {
+pub struct TestChannel {
     pub name: &'static str,
     pub var_type: VarType,
     pub values: Vec<f64>,
 }
 
 impl TestChannel {
-    pub(crate) fn new(name: &'static str, var_type: VarType, values: Vec<f64>) -> TestChannel {
+    pub fn new(name: &'static str, var_type: VarType, values: Vec<f64>) -> TestChannel {
         TestChannel {
             name,
             var_type,
@@ -73,7 +73,7 @@ fn code(var_type: VarType) -> i32 {
 }
 
 // every channel needs the same number of values: that's the row count
-pub(crate) fn ibt_bytes(channels: &[TestChannel], session_info: &str) -> Vec<u8> {
+pub fn ibt_bytes(channels: &[TestChannel], session_info: &str) -> Vec<u8> {
     let rows: usize = channels.first().map_or(0, |channel| channel.values.len());
     assert!(
         channels.iter().all(|channel| channel.values.len() == rows),
@@ -153,7 +153,7 @@ fn session_rows() -> Vec<(f64, i32, f64)> {
 // every channel of md/IMPORT.md "Channels". each a different function of the row, so a swapped
 // column shows up. leave_out drops channels by name (missing channel tests), off_track rows
 // are dropped by split_laps like a car off the track
-pub(crate) fn full_session(drs: bool, leave_out: &[&str], off_track: Range<usize>) -> Vec<u8> {
+pub fn full_session(drs: bool, leave_out: &[&str], off_track: Range<usize>) -> Vec<u8> {
     let rows: Vec<(f64, i32, f64)> = session_rows();
     let by_row =
         |value: &dyn Fn(usize) -> f64| -> Vec<f64> { (0..rows.len()).map(value).collect() };

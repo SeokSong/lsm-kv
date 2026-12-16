@@ -38,7 +38,9 @@ impl FakeOpenF1 {
                 saved("9135/1/location.json")
             }
             u if u == format!("{ROOT}/meetings?year=2023") => MEETINGS.to_string(),
-            u if u == format!("{ROOT}/sessions?meeting_key=1216") => {
+            u if u == format!("{ROOT}/sessions?meeting_key=1216")
+                || u == format!("{ROOT}/sessions?circuit_key=7") =>
+            {
                 format!(
                     "[{}]",
                     saved("9135/session.json")
@@ -217,6 +219,14 @@ fn the_sessions_of_a_weekend() {
     let list: Vec<Session> = sessions(1216, &mut |url| fake.get(url)).unwrap();
     assert_eq!(list[0].session_key, 9135);
     assert_eq!(list[0].session_name, "Qualifying");
+}
+
+#[test]
+fn the_sessions_at_a_circuit() {
+    let mut fake: FakeOpenF1 = FakeOpenF1::new();
+    let list: Vec<Session> = sessions_at(7, &mut |url| fake.get(url)).unwrap();
+    assert_eq!(list[0].session_key, 9135);
+    assert_eq!(fake.asked, vec![format!("{ROOT}/sessions?circuit_key=7")]);
 }
 
 #[test]

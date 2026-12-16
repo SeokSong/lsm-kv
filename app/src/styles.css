@@ -1,0 +1,404 @@
+/* dark, like VRS. blue = Target, dark red = Comparison, everywhere */
+:root {
+  --bg: #15171b;
+  --panel: #1e2127;
+  --row: #23272e;
+  --line: #2f343c;
+  --text: #e6e8eb;
+  --muted: #8a919c;
+  --target: #3b82f6;
+  --comparison: #c0262d;
+  --slower: #d2343b;
+  --faster: #3b82f6;
+  --even: #5b616b;
+  --ok: #3fb950;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--row);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.primary {
+  background: var(--target);
+  border-color: var(--target);
+  color: white;
+}
+button.danger {
+  background: var(--comparison);
+  border-color: var(--comparison);
+  color: white;
+}
+button.icon {
+  padding: 5px 8px;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.brand {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.crumb {
+  color: var(--muted);
+}
+.spacer {
+  flex: 1;
+}
+
+.message {
+  white-space: pre-line;
+  margin: 10px 16px 0;
+  padding: 8px 12px;
+  background: var(--row);
+  border-left: 3px solid var(--target);
+  cursor: pointer;
+  display: flex;
+}
+.message .close {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.content {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+}
+
+.muted {
+  color: var(--muted);
+}
+.mono {
+  font-variant-numeric: tabular-nums;
+}
+.pad {
+  padding: 8px 10px;
+}
+.error {
+  color: var(--slower);
+}
+.ok {
+  color: var(--ok);
+}
+.warn {
+  color: #e3b341;
+  margin-right: 6px;
+}
+
+.empty {
+  text-align: center;
+  margin-top: 120px;
+  color: var(--muted);
+}
+
+table.list {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 4px;
+}
+table.list th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  padding: 4px 12px;
+}
+table.list td {
+  background: var(--row);
+  padding: 8px 12px;
+  font-variant-numeric: tabular-nums;
+}
+table.list td:first-child {
+  border-radius: 4px 0 0 4px;
+}
+table.list td:last-child {
+  border-radius: 0 4px 4px 0;
+}
+table.list .num {
+  text-align: right;
+}
+table.list tr.clickable {
+  cursor: pointer;
+}
+table.list tr.clickable:hover td {
+  background: #2a2f37;
+}
+table.list .thumb {
+  width: 72px;
+}
+table.list .open {
+  color: var(--muted);
+  font-size: 20px;
+  width: 30px;
+}
+table.list .actions {
+  text-align: right;
+  white-space: nowrap;
+}
+table.list .actions button {
+  margin-left: 6px;
+}
+
+.title {
+  font-weight: 600;
+}
+.title.big {
+  font-size: 18px;
+}
+.sub {
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+svg.outline path {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+svg.outline text {
+  fill: var(--muted);
+  text-anchor: middle;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+/* the lap picker */
+.sides {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+.side {
+  flex: 1;
+  background: var(--panel);
+  border-radius: 6px;
+  border-top: 4px solid;
+  padding: 12px;
+  min-width: 0;
+}
+.side.target {
+  border-color: var(--target);
+}
+.side.comparison {
+  border-color: var(--comparison);
+}
+.side-title {
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.side.target .side-title .mono {
+  color: var(--target);
+}
+.side.comparison .side-title .mono {
+  color: #e5484d;
+}
+.middle {
+  display: flex;
+  align-items: center;
+}
+.middle button {
+  font-size: 11px;
+  line-height: 1.4;
+}
+.toggle {
+  display: inline-flex;
+  margin-bottom: 10px;
+}
+.toggle button {
+  border-radius: 0;
+}
+.toggle button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.toggle button:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.toggle button.on {
+  background: var(--text);
+  color: var(--bg);
+}
+.step {
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  margin: 8px 0 4px;
+}
+.choices {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+/* a lap list shows every lap: macOS hides scrollbars, so a cut-off list looks like the end */
+.choices.all {
+  max-height: none;
+}
+/* the lists that still scroll show it */
+.choices::-webkit-scrollbar {
+  width: 8px;
+}
+.choices::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 4px;
+}
+.choice {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.choice:last-child {
+  border-bottom: none;
+}
+.choice:hover {
+  background: var(--row);
+}
+.side.target .choice.on {
+  background: rgba(59, 130, 246, 0.25);
+}
+.side.comparison .choice.on {
+  background: rgba(192, 38, 45, 0.3);
+}
+.fetch .choice.on {
+  background: var(--row);
+}
+
+.compare-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 14px 0;
+}
+.summary {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.target-text {
+  color: var(--target);
+}
+.comparison-text {
+  color: #e5484d;
+}
+.slower {
+  color: var(--slower);
+}
+.faster {
+  color: var(--faster);
+}
+.even {
+  color: var(--muted);
+}
+
+.segment-bar {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  margin-bottom: 16px;
+}
+.segment {
+  flex: 1;
+  min-width: 64px;
+  padding: 6px 8px;
+  background: var(--panel);
+  border-bottom: 3px solid var(--even);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.segment .name {
+  font-size: 11px;
+  color: var(--muted);
+}
+.segment.slower {
+  border-color: var(--slower);
+}
+.segment.faster {
+  border-color: var(--faster);
+}
+.segment.full {
+  min-width: 96px;
+  font-weight: 600;
+}
+
+.fetch {
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 12px;
+  margin-top: 8px;
+}
+.fetch-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.fetch-lists {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 12px;
+}
+
+/* the pickers: dropdowns, like VRS */
+.side select {
+  display: block;
+  width: 100%;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: var(--row);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 7px 10px;
+}
+.side label.step {
+  display: block;
+  margin-top: 12px;
+}

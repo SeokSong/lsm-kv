@@ -10,3 +10,9 @@ __pycache__/
 
 # private notes from chats, never committed
 /md-notes/
+
+# the desktop app: npm packages, builds, Tauri's generated files
+/app/node_modules/
+/app/dist/
+/app/src-tauri/target/
+/app/src-tauri/gen/

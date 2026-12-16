@@ -29,7 +29,8 @@ impl From<std::io::Error> for IbtError {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod test_file;
+// synthetic .ibt files for tests, here and in other crates (feature test-support)
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_file;
 #[cfg(test)]
 mod tests;
