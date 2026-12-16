@@ -60,11 +60,19 @@ OpenF1 gives each lap's sector times, not where the lines are. `scripts/openf1_s
 - Sector lines: the time where LapDistPct crosses the line, interpolated between the two rows either side (60 Hz)
 - F1 laps (OpenF1, next): sector times come from official timing, not from 3.7 Hz samples
 
+## Segments (for the comparison)
+
+- The comparison's top bar splits a lap into named segments, VRS style: T = a group of corners (`T5-7`), straights named after where they are (`Kemmel`). Not the key sectors: segments only change what's shown, never the keys
+- In `tracks/tracks.toml`: `segments = [{ name, start }]`, lap fractions, the first at 0, each to the next one's start
+- Spa (Dec 16): a DRAFT of 12 segments from the corners in a W13 lap (slowest points, braking, steering), each starting a bit before its braking point. Check against the official turn numbers
+- A track without segments shows its key sectors as S1, S2, S3. Details in [COMPARE.md](COMPARE.md)
+
 ## Open questions
 
 - Are the measured F1 lines biased? Partly answered Dec 3: on Spa 2023 qualifying, with the lap fraction from speed x time instead of the x / y trace, the official sector ends land within -6..+10 m of the lines on flying laps (`scripts/openf1_cut_compare.py`, OPENF1.md). Two methods agreeing makes a large bias unlikely. Still open for a precise check: both tracks put them later than iRacing's lines, by a varying amount. A bias in OpenF1's position timestamps or in summing the x / y trace can't be ruled out. Check by matching track shapes: fit iRacing's lat / lon lap onto OpenF1's x / y lap (rotation, scale, offset), then read off where the official lines are on the iRacing track directly, in meters
 - Lap fraction isn't the same physical point across sims and reality to the meter (iRacing Spa is 6,929 m, the F1 driven line ~6,950 m). The shape fit above also answers this
 - More tracks: run the script for each F1 circuit as sessions get imported
+- Spa's segment draft: the turn numbers of T12-T17. Red Bull Ring segments
 
 ## See also
 

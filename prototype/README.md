@@ -53,3 +53,4 @@ The first lists the sim sessions and F1 drivers in the store, with their complet
 | test_align.py | tests for the math: `.venv/bin/python -m pytest -q` |
 | test_lap.py | tests for loading |
 | test_braking.py | tests for the braking point pop-ups |
+| golden.py | runs this math on two test laps for the Rust port's golden test: `scripts/golden-compare.sh` (md/COMPARE.md) |
