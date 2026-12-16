@@ -14,6 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use lsm_kv::config::Config;
+use lsm_kv::manifest::MANIFEST_FILE_NAME;
 use lsm_kv::store::Store;
 use racedata::import::metadata::{LapMeta, SessionMeta};
 use racedata::json::{f1_file_name, f1_json, sim_file_name, sim_json};
@@ -30,7 +31,7 @@ fn main() {
         std::process::exit(2);
     }
 
-    let store: Store = Store::open(Path::new(&args[0]), Config::default()).expect("Open the store");
+    let store: Store = open_existing(Path::new(&args[0]));
 
     // the count and the second word together pick what to do
     match (args.len(), args.get(1).map(String::as_str)) {
@@ -42,6 +43,19 @@ fn main() {
             std::process::exit(2);
         }
     }
+}
+
+// the store must already exist: Store::open would make a new, empty one at a mistyped path (and
+// this tool would then find nothing). a store folder always has a MANIFEST
+fn open_existing(dir: &Path) -> Store {
+    if !dir.join(MANIFEST_FILE_NAME).is_file() {
+        eprintln!(
+            "no store at {}: check the path (relative paths start at the repo root)",
+            dir.display()
+        );
+        std::process::exit(1);
+    }
+    Store::open(dir, Config::default()).expect("open the store")
 }
 
 // sim:
