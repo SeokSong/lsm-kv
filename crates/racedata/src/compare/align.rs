@@ -51,6 +51,132 @@ impl Aligned {
     pub fn channel(&self, name: &str) -> Option<&[f64]> {
         self.channels.get(name).map(Vec::as_slice)
     }
+
+    // the lap put back on the grid by where it really was. along: for each grid point, where
+    // that point really is on the grid, m (fit.rs: the nearest point on the other lap's line).
+    // for an F1 lap against a sim lap: OpenF1's lap fraction comes from speed x time and is
+    // 8-35 m off along Spa, so the same meter wasn't the same place.
+    //   only rows that move forward along it count (fit noise, like a stopped car's jitter)
+    //   time and position: before its first point (an F1 lap starting past the sim's line)
+    //   they go on at the first stretch's pace / direction (time then counts from 0 at 0 m
+    //   again), past its last the same. channels hold their ends
+    pub fn moved(&self, along: &[f64], source: Source) -> Aligned {
+        let (keep, _) = forward_only(along, &self.time, f64::INFINITY);
+        if keep.len() < 2 {
+            return self.clone();
+        }
+        let at: Vec<f64> = pick(along, &keep);
+        let step: &[&str] = step_channels(source);
+        let regrid = |name: &str, values: &[f64]| -> Vec<f64> {
+            let values: Vec<f64> = pick(values, &keep);
+            if step.contains(&name) {
+                step_at(&self.grid, &at, &values)
+            } else {
+                interp(&self.grid, &at, &values)
+            }
+        };
+        let time: Vec<f64> = extended(&self.grid, &at, &pick(&self.time, &keep));
+        let zero: f64 = time[0];
+        // a distance on the old grid -> where it really is
+        let place = |distance: &[f64]| -> Vec<f64> { interp(distance, &self.grid, along) };
+        Aligned {
+            grid: self.grid.clone(),
+            time: time.iter().map(|t| t - zero).collect(),
+            channels: self
+                .channels
+                .iter()
+                .map(|(name, values)| (name.clone(), regrid(name, values)))
+                .collect(),
+            position: self
+                .position
+                .iter()
+                .map(|(name, values)| {
+                    (
+                        name.clone(),
+                        extended(&self.grid, &at, &pick(values, &keep)),
+                    )
+                })
+                .collect(),
+            events: self
+                .events
+                .iter()
+                .map(|event| Event {
+                    distance: place(&[event.distance])[0],
+                    ..event.clone()
+                })
+                .collect(),
+            sample_rows: self.sample_rows.clone(),
+            sample_distance: place(&self.sample_distance),
+        }
+    }
+}
+
+// along (fit.rs) is averaged over this far each side, m: its difference from the lap's own grid
+pub const ALONG_SMOOTH_M: f64 = 100.0;
+
+// along with its wobble taken out. OpenF1's own distance (speed x time) is right over a few
+// meters and drifts over hundreds; the nearest point on the other line is the other way round
+// (the F1 line is straight pieces ~20 m long, a few meters off to the side): so keep the lap's
+// own distance and average only how far it's off. the ends average over what's there
+pub fn smoothed_along(along: &[f64], step_m: f64) -> Vec<f64> {
+    let n: usize = along.len();
+    let half: usize = (ALONG_SMOOTH_M / step_m).round() as usize;
+    let mut sum: Vec<f64> = Vec::with_capacity(n + 1);
+    sum.push(0.0);
+    for (i, a) in along.iter().enumerate() {
+        sum.push(sum[i] + (a - i as f64 * step_m));
+    }
+    (0..n)
+        .map(|i| {
+            let (from, to) = (i.saturating_sub(half), (i + half).min(n - 1));
+            let off: f64 = (sum[to + 1] - sum[from]) / (to - from + 1) as f64;
+            i as f64 * step_m + off
+        })
+        .collect()
+}
+
+fn step_channels(source: Source) -> &'static [&'static str] {
+    match source {
+        Source::Sim => STEP_CHANNELS,
+        Source::F1 => F1_STEP_CHANNELS,
+    }
+}
+
+// how far time and position are carried on past the ends of the rows: their pace over this
+// stretch, m
+pub const EXTEND_OVER_M: f64 = 40.0;
+
+// interp, but past either end the line goes on at the pace of the last EXTEND_OVER_M instead of
+// holding its value (time keeps running before the first row, the car keeps its direction)
+pub fn extended(at: &[f64], xs: &[f64], ys: &[f64]) -> Vec<f64> {
+    let n: usize = xs.len();
+    let slope = |a: usize, b: usize| -> f64 {
+        if xs[b] == xs[a] {
+            0.0
+        } else {
+            (ys[b] - ys[a]) / (xs[b] - xs[a])
+        }
+    };
+    let first: usize = xs
+        .partition_point(|x| *x < xs[0] + EXTEND_OVER_M)
+        .min(n - 1);
+    let last: usize = xs
+        .partition_point(|x| *x <= xs[n - 1] - EXTEND_OVER_M)
+        .saturating_sub(1);
+    let (start, end) = (slope(0, first), slope(last, n - 1));
+    let inside: Vec<f64> = interp(at, xs, ys);
+    at.iter()
+        .zip(inside)
+        .map(|(x, value)| {
+            if *x < xs[0] {
+                ys[0] - (xs[0] - x) * start
+            } else if *x > xs[n - 1] {
+                ys[n - 1] + (x - xs[n - 1]) * end
+            } else {
+                value
+            }
+        })
+        .collect()
 }
 
 fn find<'a>(list: &'a [Series], name: &str) -> Option<&'a [f64]> {
@@ -71,10 +197,7 @@ pub fn align(
     step_m: f64,
     min_event_s: f64,
 ) -> Result<Aligned, CompareError> {
-    let step_channels: &[&str] = match source {
-        Source::Sim => STEP_CHANNELS,
-        Source::F1 => F1_STEP_CHANNELS,
-    };
+    let step_channels: &[&str] = step_channels(source);
     let pct: &[f64] =
         find(&lap.channels, "lap_dist_pct").ok_or(CompareError::MissingChannel("lap_dist_pct"))?;
     let all_distance: Vec<f64> = pct.iter().map(|p| p * length).collect();

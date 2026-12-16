@@ -88,6 +88,9 @@ impl From<FetchError> for AppError {
             FetchError::Http { url, message } => {
                 AppError::new(format!("OpenF1 didn't answer ({message}): {url}"))
             }
+            FetchError::NotFound { url } => {
+                AppError::new(format!("OpenF1 has no data there (yet): {url}"))
+            }
             other => AppError::new(format!("the download failed: {other:?}")),
         }
     }

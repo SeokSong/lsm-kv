@@ -1,13 +1,12 @@
 // screen 3: two laps to compare. Target (blue) and Comparison (red), each Me (your sessions at
 // this track + car) or F1 (drivers in the database at this circuit). an F1 driver not in the
-// database yet downloads from OpenF1 below, in the background, while you pick your own lap
-import { useEffect, useRef, useState } from "react";
+// database yet downloads from OpenF1 below, in the background, while you pick your own lap.
+// once both laps are picked the comparison opens by itself (screens/Compare.tsx)
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
-import { SegmentBar } from "../components/SegmentBar";
-import { cleanLaps, dateTime, delta, deltaClass, downloadText, errorText, lapTime } from "../format";
+import { cleanLaps, dateTime, downloadText, errorText, lapTime } from "../format";
 import type {
-  Comparison,
   Download,
   F1Driver,
   F1Session,
@@ -20,37 +19,34 @@ import type {
 } from "../types";
 
 // one side's picks so far
-interface Pick {
+export interface Pick {
   source: Source;
   session: number | null;
   driver: number | null;
   lap: LapRow | null;
 }
 
-const nothing = (source: Source): Pick => ({ source, session: null, driver: null, lap: null });
+export const nothing = (source: Source): Pick => ({ source, session: null, driver: null, lap: null });
 
-const keyOf = (p: Pick): LapKey | null =>
+export const keyOf = (p: Pick): LapKey | null =>
   p.session != null && p.driver != null && p.lap != null
     ? { source: p.source, session: p.session, driver: p.driver, lap: p.lap.number }
     : null;
 
-interface Props {
-  track: TrackCar;
-  // the session the user came from: the Target starts on its fastest lap
-  from: SessionRow | null;
-  onMessage: (text: string) => void;
+// what both sides pick from: your sessions here, and the F1 drivers in the database at this
+// track's circuit (null: not an F1 circuit)
+export interface LapData {
+  sessions: SessionRow[];
+  circuit: number | null;
+  stored: F1Stored[];
+  // a download finished: ask the database again
+  reloadStored: () => void;
 }
 
-export function LapPicker({ track, from, onMessage }: Props) {
+export function useLapData(track: TrackCar, onMessage: (text: string) => void): LapData {
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [circuit, setCircuit] = useState<number | null>(null);
   const [stored, setStored] = useState<F1Stored[]>([]);
-  const [target, setTarget] = useState<Pick>(
-    from ? { source: "sim", session: from.session_id, driver: from.driver_id, lap: null } : nothing("sim"),
-  );
-  const [comparison, setComparison] = useState<Pick>(nothing("f1"));
-  const [result, setResult] = useState<Comparison | null>(null);
-  const [comparing, setComparing] = useState(false);
 
   const loadStored = (c: number | null) => {
     if (c == null) return setStored([]);
@@ -65,103 +61,86 @@ export function LapPicker({ track, from, onMessage }: Props) {
     });
   }, [track.track_id, track.car]);
 
+  return { sessions, circuit, stored, reloadStored: () => loadStored(circuit) };
+}
+
+interface SidesProps {
+  data: LapData;
+  target: Pick;
+  comparison: Pick;
+  onTarget: (p: Pick) => void;
+  onComparison: (p: Pick) => void;
+  // the Target picks its session's fastest lap once the laps arrive (from a session's row)
+  pickFastest: boolean;
+  onMessage: (text: string) => void;
+}
+
+// Target and Comparison side by side, with SWAP between: on the picker and in the analysis
+// screen's lap panel
+export function Sides({ data, target, comparison, onTarget, onComparison, pickFastest, onMessage }: SidesProps) {
   const swap = () => {
-    setTarget(comparison);
-    setComparison(target);
-    setResult(null);
+    onTarget(comparison);
+    onComparison(target);
   };
-
-  const targetKey = keyOf(target);
-  const comparisonKey = keyOf(comparison);
-
-  const compare = async () => {
-    if (!targetKey || !comparisonKey) return;
-    setComparing(true);
-    try {
-      setResult(await api.compare(targetKey, comparisonKey));
-    } catch (e) {
-      onMessage(errorText(e));
-    } finally {
-      setComparing(false);
-    }
-  };
-
   return (
-    <div className="picker">
-      <div className="sides">
-        <Side
-          title="Target"
-          color="target"
-          pick={target}
-          onPick={(p) => {
-            setTarget(p);
-            setResult(null);
-          }}
-          sessions={sessions}
-          stored={stored}
-          pickFastest={from != null}
-          onMessage={onMessage}
-        />
-        <div className="middle">
-          <button onClick={swap} title="Swap laps">
-            ⇄<br />
-            SWAP
-          </button>
-        </div>
-        <Side
-          title="Comparison"
-          color="comparison"
-          pick={comparison}
-          onPick={(p) => {
-            setComparison(p);
-            setResult(null);
-          }}
-          sessions={sessions}
-          stored={stored}
-          pickFastest={false}
-          onMessage={onMessage}
-        />
-      </div>
-
-      <div className="compare-row">
-        <button className="primary" disabled={!targetKey || !comparisonKey || comparing} onClick={compare}>
-          {comparing ? "Comparing…" : "Compare"}
+    <div className="sides">
+      <Side
+        title="Target"
+        color="target"
+        pick={target}
+        onPick={onTarget}
+        sessions={data.sessions}
+        stored={data.stored}
+        pickFastest={pickFastest}
+        onMessage={onMessage}
+      />
+      <div className="middle">
+        <button onClick={swap} title="Swap laps">
+          ⇄<br />
+          SWAP
         </button>
-        {result && <ResultSummary result={result} targetTime={target.lap?.lap_time} comparisonTime={comparison.lap?.lap_time} />}
       </div>
-      {result && <SegmentBar full={result.full_track} segments={result.segments} />}
-
-      <F1Fetch circuit={circuit} trackName={track.track_name} stored={stored} onLoaded={() => loadStored(circuit)} />
+      <Side
+        title="Comparison"
+        color="comparison"
+        pick={comparison}
+        onPick={onComparison}
+        sessions={data.sessions}
+        stored={data.stored}
+        pickFastest={false}
+        onMessage={onMessage}
+      />
     </div>
   );
 }
 
-// the official lap times (as the lap lists show them), then the difference over the grid
-function ResultSummary({
-  result,
-  targetTime,
-  comparisonTime,
-}: {
-  result: Comparison;
-  targetTime: number | null | undefined;
-  comparisonTime: number | null | undefined;
-}) {
-  const fit = result.comparison.map?.fit ?? result.target.map?.fit;
-  const difference =
-    targetTime != null && comparisonTime != null ? targetTime - comparisonTime : result.full_track.difference;
+interface Props {
+  track: TrackCar;
+  data: LapData;
+  // the two sides (Sides)
+  sides: ReactNode;
+  // both picked, the comparison loading
+  comparing: boolean;
+  ready: boolean;
+  // both sides are the same lap
+  same: boolean;
+}
+
+// screen 3: the two sides, what's happening, and OpenF1 downloads
+export function LapPicker({ track, data, sides, comparing, ready, same }: Props) {
   return (
-    <div className="summary">
-      <span className="target-text">{lapTime(targetTime ?? result.target.lap_time)}</span>
-      {" vs "}
-      <span className="comparison-text">{lapTime(comparisonTime ?? result.comparison.lap_time)}</span>
-      {" = "}
-      <span className={deltaClass(difference)}>{delta(difference)}s</span>
-      {fit && (
-        <span className="muted">
-          {" "}
-          · F1 line fitted onto the sim line ({fit.rms_m.toFixed(1)} m rms), approximate
-        </span>
-      )}
+    <div className="picker">
+      {sides}
+      <div className="compare-row muted">
+        {comparing
+          ? "Loading the comparison…"
+          : same
+            ? "Both sides are the same lap: pick a different one."
+            : ready
+              ? ""
+              : "Pick a lap on each side to compare them."}
+      </div>
+      <F1Fetch circuit={data.circuit} trackName={track.track_name} stored={data.stored} onLoaded={data.reloadStored} />
     </div>
   );
 }
@@ -380,6 +359,7 @@ function F1Fetch({ circuit, trackName, stored, onLoaded }: FetchProps) {
           </div>
           <div className="choices">
             {session != null && drivers === null && !error && <div className="muted pad">Asking OpenF1…</div>}
+            {drivers?.length === 0 && <div className="muted pad">OpenF1 has no drivers for this session yet.</div>}
             {drivers?.map((d) => {
               const download = downloadOf(d.driver_number);
               return (

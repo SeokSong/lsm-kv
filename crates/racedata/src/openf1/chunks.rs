@@ -44,26 +44,28 @@ pub fn telemetry_chunk(
     // lap.pct counts from the lap's first car sample, not from the session's
     let pct: &[f64] = &lap.pct[rows.start - lap.car_rows.start..rows.end - lap.car_rows.start];
 
-    Chunk::new(
-        start_us,
-        vec![
-            time,
-            f32_column(LAP_DIST, pct.iter().map(|p| p * lap_length_m)),
-            f32_column(LAP_DIST_PCT, pct.iter().copied()),
-            f32_column(SPEED, car.iter().map(|s| s.speed / 3.6)), // km/h -> m/s
-            f32_column(THROTTLE, car.iter().map(|s| s.throttle / 100.0)),
-            f32_column(BRAKE, car.iter().map(|s| s.brake / 100.0)),
-            Column {
-                id: GEAR,
-                data: ColumnData::I8(car.iter().map(|s| s.n_gear as i8).collect()),
-            },
-            f32_column(RPM, car.iter().map(|s| s.rpm)),
-            Column {
-                id: DRS,
-                data: ColumnData::U8(car.iter().map(|s| s.drs as u8).collect()),
-            },
-        ],
-    )
+    let mut columns: Vec<Column> = vec![
+        time,
+        f32_column(LAP_DIST, pct.iter().map(|p| p * lap_length_m)),
+        f32_column(LAP_DIST_PCT, pct.iter().copied()),
+        f32_column(SPEED, car.iter().map(|s| s.speed / 3.6)), // km/h -> m/s
+        f32_column(THROTTLE, car.iter().map(|s| s.throttle / 100.0)),
+        f32_column(BRAKE, car.iter().map(|s| s.brake / 100.0)),
+        Column {
+            id: GEAR,
+            data: ColumnData::I8(car.iter().map(|s| s.n_gear as i8).collect()),
+        },
+        f32_column(RPM, car.iter().map(|s| s.rpm)),
+    ];
+    // DRS only when OpenF1 sends it (not from 2026 on): no column, like an .ibt file without it.
+    // a sample missing it among ones that have it counts as 0 (off)
+    if car.iter().any(|s| s.drs.is_some()) {
+        columns.push(Column {
+            id: DRS,
+            data: ColumnData::U8(car.iter().map(|s| s.drs.unwrap_or(0) as u8).collect()),
+        });
+    }
+    Chunk::new(start_us, columns)
 }
 
 // one position chunk: location samples `rows` (inside lap.location_rows)

@@ -67,7 +67,11 @@ fn f1_stored(state: State<'_, AppState>, circuit: Option<u32>) -> Result<Vec<F1S
 // asks OpenF1
 #[tauri::command(async)]
 fn f1_sessions(circuit: u32) -> Result<Vec<F1Session>, AppError> {
-    downloads::f1_sessions(circuit, &mut http_get)
+    // OpenF1 lists weekends still to come: only the ones started by now
+    let now_us: i64 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(i64::MAX, |d| d.as_micros() as i64);
+    downloads::f1_sessions(circuit, now_us, &mut http_get)
 }
 
 // asks OpenF1

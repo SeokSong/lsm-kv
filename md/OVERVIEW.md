@@ -91,8 +91,8 @@ Cargo workspace, three crates (split Nov 18, app-core Dec 16), plus the app:
 | .ibt import | Cuts every lap into column chunks by sector, keys them, writes telemetry + position + session metadata in one bulk load | Done (Dec 2): 56 tests, ~2-3 MB per session, same file twice refused | [IMPORT.md](IMPORT.md) |
 | Reading laps | Sim sessions, F1 drivers and one lap back out of the store as plain arrays, plus one JSON layout for both sources (`racedata::json`) | Done (Dec 2 sim, Dec 14 F1): 24 + 12 tests | [READ.md](READ.md) |
 | OpenF1 import | Real F1 laps (2023+): fetch one driver of one session into a cache, cut into sector chunks at the lap-fraction lines, F1 keys 0x01-0x04, one bulk load | Done (Dec 3): 104 tests, Verstappen's Spa qualifying from the real API | [OPENF1.md](OPENF1.md) |
-| Lap comparison | Rust port of the prototype's math for the app: two laps on a 1 m grid, delta (target - comparison), VRS segments, line distance, turn radius, corners, braking points, an F1 line fitted onto the sim map, one `compare()` call | Done (Dec 16): 84 tests + a golden test against the Python prototype | [COMPARE.md](COMPARE.md) |
-| App (LSM-KV) | Tauri + React: home (track + car rows), sessions (delete with a confirmation), lap picker (Target / Comparison, Me or F1, swap), .ibt import, OpenF1 driver downloads in the background | Shell + lap picker done (Dec 16): app-core 30 tests, UI 15 tests. Analysis screen next | [APP.md](APP.md) |
+| Lap comparison | Rust port of the prototype's math for the app: two laps on a 1 m grid, delta (target - comparison), VRS segments, line distance, turn radius, corners, braking points, an F1 line fitted onto the sim map, one `compare()` call | Done (Dec 16): 104 tests + a golden test against the Python prototype. F1 laps against sim laps move to where their line really is (PR #34) | [COMPARE.md](COMPARE.md) |
+| App (LSM-KV) | Tauri + React: home (track + car rows), sessions (delete with a confirmation), lap picker (Target / Comparison, Me or F1, swap), .ibt import, OpenF1 driver downloads in the background, the analysis screen (segment bar, map, inputs, uPlot charts, playback, lap panel) | Done (Dec 16, PRs #33-#34): app-core 33 tests, UI 27 tests | [APP.md](APP.md) |
 | Lap comparison prototype | Python + pyqtgraph: any two laps (sim or F1, not a lap against itself) on a 1 m distance grid, delta, every v1 chart, map, inputs, shared cursor, sector tabs, race playback. Throwaway, ported to Rust + Tauri later | Done (Dec 3, F1 laps Dec 14): 37 tests | [prototype/README.md](../prototype/README.md) |
 | Tracks | Which tracks match across sources, official F1 sector lines | Spa + Red Bull Ring (Nov 17) | [TRACKS.md](TRACKS.md) |
 | Column chunks | The value format: samples as columns, self describing, channel catalog | Done (Nov 17): 15 tests | [CHUNK.md](CHUNK.md) |
@@ -140,11 +140,12 @@ Cargo workspace, three crates (split Nov 18, app-core Dec 16), plus the app:
     - F1 laps in the comparison: my W13 lap at Spa against Verstappen's 2023 pole lap on screen (the first demo, in the prototype). Any two laps compare, except a lap against itself
     - Delete session: `Store::drop_ranges` drops a session's files in one manifest save, `racedata::delete` for sim and F1, `examples/delete.rs` asks before deleting
     - Lap math in Rust (`racedata::compare`): the prototype's math plus VRS's segments, line distance and turn radius, matching the prototype to 1e-9 (golden test)
-    - The app, LSM-KV (Tauri + React): home, sessions, lap picker, .ibt import, OpenF1 downloads in the background while you pick, compare with VRS's segment bar
-    - 590 unit tests (236 store, 324 racedata, 30 app-core) + 15 UI tests + 37 Python tests for the prototype, CI on Linux and macOS
+    - The app, LSM-KV (Tauri + React): home, sessions, lap picker, .ibt import, OpenF1 downloads in the background while you pick
+    - The analysis screen (VRS screen 4): segment bar with zoom, map with both lines and cars, inputs, uPlot charts with one cursor, playback, switch laps in place. My W13 lap against Verstappen's pole lap in the app: the first demo
+    - 617 unit tests (236 store, 348 racedata, 33 app-core) + 27 UI tests + 37 Python tests for the prototype, CI on Linux and macOS
     - Benchmarks on Mac: crc32fast is 3-4x faster than crc32c, fsync is ~99.9% of a put (~3 ms, ~350 appends/s), memtable get allocation costs nothing measurable (copy ~0.2 us per 2 KB), a full 32 MiB SSTable flush takes ~40 ms, bloom makes missing-key gets ~9x faster
 - Next ([ROADMAP.md](ROADMAP.md))
-    - The analysis screen (PR #34): map with both lines, uPlot charts (speed, time delta, throttle, brake, gear, steering, line distance, turn radius), shared cursor
+    - Polish from the demo: real track edges on the map, RPM, VRS's pop-ups, check Spa's segments against the official turn numbers
     - Later: export, Windows support, compaction core (4c) and thread (4d)
 
 ## Milestones

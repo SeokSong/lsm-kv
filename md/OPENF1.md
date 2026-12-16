@@ -87,7 +87,7 @@ data/openf1/<session>/<driver>/location.json
 | | throttle (5), brake (6) | `throttle`, `brake` | f32, / 100 |
 | | gear (8) | `n_gear` | i8 |
 | | rpm (9) | `rpm` | f32 |
-| | drs (10) | `drs` | u8, OpenF1's value |
+| | drs (10) | `drs` | u8, OpenF1's value. `null` from 2026 on (the rules dropped DRS): no column in a chunk where no sample has it, a missing one among others counts as 0 |
 | 0x02 | time (1) | `date` | u32 |
 | | x, y, z (23-25) | `x`, `y`, `z` | f32, OpenF1's units |
 
@@ -113,7 +113,7 @@ A second driver of the same session: its 0x01 / 0x02 / 0x04 keys don't overlap t
 | `openf1/chunks.rs` | a sector's rows, split at max_rows, as telemetry / position chunks |
 | `openf1/metadata.rs` | 0x03 / 0x04 TOML |
 | `openf1/import.rs` | `import_openf1(store, cache, session, driver)`: one bulk load, 0x03 only if new |
-| `openf1/fetch.rs` | the lists (meetings, sessions, drivers) and the five files, with the download passed in (`http_get` uses ureq, tests a fake) |
+| `openf1/fetch.rs` | the lists (meetings, sessions, drivers) and the five files, with the download passed in (`http_get` uses ureq, tests a fake). A 404 is `NotFound`: OpenF1's "No results found". A list reads it as empty, a driver's file as an error (an empty file would never be fetched again) |
 | `keys.rs` | `f1_chunk_key`, `f1_session_key`, `f1_driver_key`, `f1_lap_range` |
 | `examples/openf1.rs` | `meetings <year>`, `sessions <meeting>`, `drivers <session>`, `import <store> <session> <driver>` |
 
@@ -134,7 +134,13 @@ A second driver of the same session: its 0x01 / 0x02 / 0x04 keys don't overlap t
 ## Reading and comparing F1 laps
 
 - Read back with `list_f1`, `read_f1_driver`, `read_f1_lap` ([READ.md](READ.md)), exported with the same JSON layout as sim laps
-- In the comparison an F1 lap goes on the other lap's metres by lap fraction (7004 m real Spa on iRacing's 6929 m). Speed, RPM and throttle are drawn as dots at the real samples, the brake as on / off ([prototype/README.md](../prototype/README.md))
+- In the comparison an F1 lap goes on the other lap's metres by lap fraction (7004 m real Spa on iRacing's 6929 m). Against a sim lap it then moves to where its line really is on the sim's ([COMPARE.md](COMPARE.md)). Speed, RPM and throttle are drawn as dots at the real samples, the brake as on / off ([prototype/README.md](../prototype/README.md))
+
+## 2026 data (Dec 16)
+
+- OpenF1 already lists sessions still to come (the 2027 Belgian GP), with no drivers: the app lists only sessions started by now, and a 404 driver list is empty
+- `drs` is `null` in every car sample (DRS dropped for 2026). Norris's 2026 Spa race imports: 44 laps
+- Car number 1 is Norris in 2026 (the champion's number)
 
 ## See also
 

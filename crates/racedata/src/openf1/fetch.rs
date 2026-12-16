@@ -14,6 +14,11 @@ pub type Get<'a> = dyn FnMut(&str) -> Result<String, FetchError> + 'a;
 
 #[derive(Debug)]
 pub enum FetchError {
+    // 404: OpenF1's "No results found" (drivers of a session not held yet). a list reads it
+    // as empty, a driver's file download as an error (an empty file would never be fetched again)
+    NotFound {
+        url: String,
+    },
     // no answer, or not a 200 (rate limited, no network): which URL and what happened
     Http {
         url: String,
@@ -129,9 +134,12 @@ pub fn http_get(address: &str) -> Result<String, FetchError> {
         url: address.to_string(),
         message,
     };
-    let response = ureq::get(address)
-        .call()
-        .map_err(|error| http(error.to_string()))?;
+    let response = ureq::get(address).call().map_err(|error| match error {
+        ureq::Error::Status(404, _) => FetchError::NotFound {
+            url: address.to_string(),
+        },
+        error => http(error.to_string()),
+    })?;
     response
         .into_string()
         .map_err(|error| http(error.to_string()))
@@ -163,12 +171,16 @@ pub fn drivers(session: u32, get: &mut Get) -> Result<Vec<Driver>, FetchError> {
     list(url("drivers", &[("session_key", session.to_string())]), get)
 }
 
-// downloads a list and reads it, any type serde can read (like read_json in types.rs)
+// downloads a list and reads it, any type serde can read (like read_json in types.rs). nothing
+// found (404) is an empty list
 fn list<T: serde::de::DeserializeOwned>(
     address: String,
     get: &mut Get,
 ) -> Result<Vec<T>, FetchError> {
-    let body: String = get(&address)?;
+    let body: String = match get(&address) {
+        Err(FetchError::NotFound { .. }) => return Ok(Vec::new()),
+        other => other?,
+    };
     serde_json::from_str(&body).map_err(|error| FetchError::Json {
         url: address,
         error,

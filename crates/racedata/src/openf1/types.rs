@@ -51,7 +51,8 @@ pub struct CarSample {
     pub brake: f64,
     pub n_gear: i32,
     pub rpm: f64,
-    pub drs: i32,
+    // null from 2026 on: the rules dropped DRS
+    pub drs: Option<i32>,
 }
 
 // location: ~3.7 Hz, OpenF1's own x / y / z units

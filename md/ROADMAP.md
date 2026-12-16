@@ -20,7 +20,7 @@ If none: it waits. Examples that wait for now: group commit, `Mutex` vs `RwLock`
 | # | Milestone | Done when | Status |
 |---|---|---|---|
 | 0 | The store | WAL, memtables, flush, SSTables, manifest, recovery, merge iterator, bulk load | Done (Nov 16) |
-| 1 | First demo | My W13 lap at Spa against Verstappen's 2023 lap on the v1 comparison screen (PRODUCT.md): map with both cars, delta, speed, throttle, brake, gear, RPM, steering, inputs widget, shared cursor, sector times | In progress: steps 1-5 done (Rust Dec 16). Step 6: app shell + lap picker done (Dec 16), the analysis screen left |
+| 1 | First demo | My W13 lap at Spa against Verstappen's 2023 lap on the v1 comparison screen (PRODUCT.md): map with both cars, delta, speed, throttle, brake, gear, RPM, steering, inputs widget, shared cursor, sector times | On screen Dec 16 (PR #34): steps 1-6 done. RPM isn't a chart (left out when the charts were picked), the rest is there |
 | 2 | Sharing | A friend exports a session, I import it, we compare | |
 | 3 | Store depth | Leveled compaction + its thread, `kill -9` crash tests, property tests | |
 | 4 | Ship to friends | Windows build + CI, installer, `.ibt` folder picker, session list | |
@@ -35,7 +35,7 @@ If none: it waits. Examples that wait for now: group commit, `Mutex` vs `RwLock`
 | 3 | `scan(start, end)`. Done Nov 22 | [SCAN.md](SCAN.md) |
 | 4 | OpenF1 fetch for one race, with a cache cap. Lap distance computed at ingest. Fetch + import done Dec 3 (any session, one driver at a time). Sectors at the lap-fraction lines only (Dec 14) | [OPENF1.md](OPENF1.md) |
 | 5 | Lap processing: both laps on a distance grid, delta, sector times. Python prototype first, then in the app. Reading laps back + export done Dec 2. Python prototype of the v1 screen done Dec 3 (`prototype/`). F1 laps read, exported and compared Dec 14: my W13 vs Verstappen's pole lap on screen. In Rust Dec 16 (`racedata::compare`, VRS segments, line distance, turn radius) | [COMPARE.md](COMPARE.md), [PRODUCT.md](PRODUCT.md), [READ.md](READ.md) |
-| 6 | UI (Tauri + uPlot): the v1 comparison screen. App shell, home, sessions, lap picker, F1 downloads done Dec 16 (PR #33). Analysis screen: PR #34 | [APP.md](APP.md), [PRODUCT.md](PRODUCT.md) |
+| 6 | UI (Tauri + uPlot): the v1 comparison screen. App shell, home, sessions, lap picker, F1 downloads done Dec 16 (PR #33). Analysis screen done Dec 16 (PR #34): segment bar, map, inputs, uPlot charts, playback, lap panel. F1 laps moved to where their line really is on the sim's | [APP.md](APP.md), [PRODUCT.md](PRODUCT.md) |
 
 ## Milestones 2-4, rough order
 

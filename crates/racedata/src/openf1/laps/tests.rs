@@ -190,7 +190,7 @@ fn lap_fraction_from_speed_and_time() {
         brake: 0.0,
         n_gear: 7,
         rpm: 11000.0,
-        drs: 0,
+        drs: Some(0),
     };
     let car: Vec<CarSample> = (0..4).map(|_| sample("")).collect();
     let times: Vec<i64> = vec![500_000, 1_500_000, 2_500_000, 3_500_000];
@@ -211,7 +211,7 @@ fn lap_fraction_follows_speed_not_time() {
         brake: 0.0,
         n_gear: 3,
         rpm: 0.0,
-        drs: 0,
+        drs: Some(0),
     };
     let car: Vec<CarSample> = vec![sample(100.0), sample(100.0), sample(300.0), sample(300.0)];
     let times: Vec<i64> = vec![0, 1_000_000, 2_000_000, 3_000_000];
