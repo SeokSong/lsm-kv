@@ -26,6 +26,8 @@ pub enum StoreError {
     Closed,
     // a bulk load was refused. nothing it wrote is left behind or visible
     Ingest(IngestError),
+    // drop_ranges was refused. nothing was dropped
+    Drop(DropError),
     // a scan's merge stopped: an SSTable failed to read (I/O, corruption), or a source was
     // out of order or had a duplicate seq (a bug). see MergeError
     Merge(MergeError),
@@ -42,6 +44,24 @@ pub enum IngestError {
     Overlaps,
     // an earlier put on this ingest failed, it can only be dropped now
     Aborted,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum DropError {
+    // a range whose start isn't before its end
+    EmptyRange,
+    // an SSTable has keys both inside and outside the ranges: dropping it would lose other
+    // data, keeping it would leave part of the range behind. imports never make one (a bug)
+    Straddles,
+    // a put or delete in the ranges is still in a memtable, not in a file. imports never
+    // leave one (a bug)
+    Unflushed,
+}
+
+impl From<DropError> for StoreError {
+    fn from(error: DropError) -> StoreError {
+        StoreError::Drop(error)
+    }
 }
 
 impl From<IngestError> for StoreError {
