@@ -6,7 +6,8 @@
 //   let comparison = LapInput::f1(&entry, read_f1_lap(&store, 9135, 1, 21)?);
 //   let comparison: Comparison = compare(&target, &comparison)?;   // serde::Serialize
 //
-// both laps go on the target's track length: the same lap fraction is the same point
+// both laps go on the target's track length: the same lap fraction is the same point. sim vs F1:
+// then the F1 lap is moved to where its line really is on the sim's (fit.rs, Aligned::moved)
 pub mod align;
 pub mod fit;
 pub mod grid;
@@ -27,11 +28,15 @@ use crate::track::{self, SegmentLine};
 
 use align::{Aligned, align};
 pub use fit::MapFit;
-use fit::fit_onto;
+use fit::{Fitted, fit_onto};
 pub use grid::{Event, MIN_EVENT_S, STEP_M};
 use line::{line_distance, turn_radius};
 use points::{braking_points, corners, delta, to_xy};
 use segments::{SegmentTime, full_track, segment_lines, segment_times};
+
+// the F1 lap is moved by its line (Aligned::moved) only when the lines fit this well, rms m.
+// Spa: 1.9 m. a poor fit (another track, a made-up lap) would move it to the wrong places
+pub const MOVE_MAX_RMS_M: f64 = 5.0;
 
 // OpenF1's x / y are about decimeters: Verstappen's Spa lap measures ~69,400 units for 7004 m
 pub const OPENF1_UNITS_TO_M: f64 = 0.1;
@@ -205,12 +210,6 @@ pub fn compare(target: &LapInput, comparison: &LapInput) -> Result<Comparison, C
         STEP_M,
         MIN_EVENT_S,
     )?;
-    let delta: Vec<f64> = delta(&aligned_target, &aligned_comparison)?;
-
-    let lines: Vec<SegmentLine> = segment_lines(&target.segments, &target.key_sector_lines);
-    let segments: Vec<SegmentTime> =
-        segment_times(&lines, length, &aligned_target, &aligned_comparison);
-    let full_track: SegmentTime = full_track(length, &aligned_target, &aligned_comparison);
 
     // every sim line counts from one point, so two sim laps share the frame
     let origin: Option<(f64, f64)> =
@@ -222,10 +221,37 @@ pub fn compare(target: &LapInput, comparison: &LapInput) -> Result<Comparison, C
                     aligned.position.get("lon")?[0],
                 ))
             });
-    let (target_map, comparison_map) = one_frame(
+    let (target_map, comparison_map, moved) = one_frame(
         map_line(&aligned_target, origin),
         map_line(&aligned_comparison, origin),
     );
+    // the fitted lap goes where its line really is on the other's
+    let (aligned_target, aligned_comparison) = match &moved {
+        Moved::Target(along) => (
+            aligned_target.moved(along, target.source),
+            aligned_comparison,
+        ),
+        Moved::Comparison(along) => (
+            aligned_target,
+            aligned_comparison.moved(along, comparison.source),
+        ),
+        Moved::Neither => (aligned_target, aligned_comparison),
+    };
+    let target_map: Option<MapLine> = target_map.map(|line| match &moved {
+        Moved::Target(along) => line.moved(along, &aligned_target.grid),
+        _ => line,
+    });
+    let comparison_map: Option<MapLine> = comparison_map.map(|line| match &moved {
+        Moved::Comparison(along) => line.moved(along, &aligned_comparison.grid),
+        _ => line,
+    });
+
+    let delta: Vec<f64> = delta(&aligned_target, &aligned_comparison)?;
+    let lines: Vec<SegmentLine> = segment_lines(&target.segments, &target.key_sector_lines);
+    let segments: Vec<SegmentTime> =
+        segment_times(&lines, length, &aligned_target, &aligned_comparison);
+    let full_track: SegmentTime = full_track(length, &aligned_target, &aligned_comparison);
+
     let line_distance: Option<Vec<f64>> = match (&target_map, &comparison_map) {
         (Some(t), Some(c)) if t.frame == c.frame => Some(line_distance(&t.x, &t.y, &c.x, &c.y)),
         _ => None,
@@ -278,39 +304,76 @@ fn map_line(aligned: &Aligned, origin: Option<(f64, f64)>) -> Option<MapLine> {
     })
 }
 
+// which lap's line was fitted onto the other's, and where each of its points really is on the
+// other's line, m (Fitted::along)
+enum Moved {
+    Neither,
+    Target(Vec<f64>),
+    Comparison(Vec<f64>),
+}
+
 // sim vs F1: the F1 line is moved onto the sim line (fit.rs), so both are in the sim's frame.
 // every other pair is left as it is
 fn one_frame(
     target: Option<MapLine>,
     comparison: Option<MapLine>,
-) -> (Option<MapLine>, Option<MapLine>) {
-    let onto = |fixed: &MapLine, moving: MapLine| -> MapLine {
+) -> (Option<MapLine>, Option<MapLine>, Moved) {
+    // the fitted line, and its along when the fit is good enough to move the lap by
+    let onto = |fixed: &MapLine, moving: MapLine| -> (MapLine, Option<Vec<f64>>) {
         match fit_onto(&fixed.x, &fixed.y, &moving.x, &moving.y, STEP_M) {
-            Some((x, y, fit)) => MapLine {
-                frame: fixed.frame,
-                x,
-                y,
-                fit: Some(fit),
-            },
-            None => moving,
+            Some(Fitted { x, y, fit, along }) => {
+                let along: Option<Vec<f64>> =
+                    (fit.rms_m <= MOVE_MAX_RMS_M).then(|| align::smoothed_along(&along, STEP_M));
+                let line: MapLine = MapLine {
+                    frame: fixed.frame,
+                    x,
+                    y,
+                    fit: Some(fit),
+                };
+                (line, along)
+            }
+            None => (moving, None),
         }
     };
     match (target, comparison) {
         (Some(t), Some(c)) if t.frame == MapFrame::LatLon && c.frame == MapFrame::OpenF1 => {
-            let c: MapLine = onto(&t, c);
-            (Some(t), Some(c))
+            let (c, along) = onto(&t, c);
+            let moved: Moved = along.map_or(Moved::Neither, Moved::Comparison);
+            (Some(t), Some(c), moved)
         }
         (Some(t), Some(c)) if t.frame == MapFrame::OpenF1 && c.frame == MapFrame::LatLon => {
-            let t: MapLine = onto(&c, t);
-            (Some(t), Some(c))
+            let (t, along) = onto(&c, t);
+            let moved: Moved = along.map_or(Moved::Neither, Moved::Target);
+            (Some(t), Some(c), moved)
         }
-        pair => pair,
+        (t, c) => (t, c, Moved::Neither),
+    }
+}
+
+impl MapLine {
+    // the line put back on the grid like its lap (Aligned::moved), carried on straight past its
+    // ends
+    fn moved(self, along: &[f64], grid: &[f64]) -> MapLine {
+        let (keep, _) = grid::forward_only(along, along, f64::INFINITY);
+        let at: Vec<f64> = keep.iter().map(|i| along[*i]).collect();
+        if at.len() < 2 {
+            return self;
+        }
+        let on_grid = |values: &[f64]| -> Vec<f64> {
+            let values: Vec<f64> = keep.iter().map(|i| values[*i]).collect();
+            align::extended(grid, &at, &values)
+        };
+        MapLine {
+            x: on_grid(&self.x),
+            y: on_grid(&self.y),
+            ..self
+        }
     }
 }
 
 fn compared_lap(input: &LapInput, aligned: Aligned, map: Option<MapLine>) -> ComparedLap {
     let turn_radius: Vec<Option<f64>> = match &map {
-        Some(line) => turn_radius(&line.x, &line.y, STEP_M),
+        Some(line) => turn_radius(&line.x, &line.y, STEP_M, &aligned.sample_distance),
         None => vec![None; aligned.grid.len()],
     };
     let braking: Vec<f64> = aligned

@@ -248,3 +248,31 @@ fn a_list_that_is_not_json_is_a_json_error_naming_the_url() {
     };
     assert_eq!(url, format!("{ROOT}/meetings?year=2023"));
 }
+
+#[test]
+fn nothing_found_is_an_empty_list() {
+    // OpenF1 answers 404 for a session with no drivers yet (a race weekend still to come)
+    let mut not_found = |url: &str| -> Result<String, FetchError> {
+        Err(FetchError::NotFound {
+            url: url.to_string(),
+        })
+    };
+    assert!(drivers(92713215, &mut not_found).unwrap().is_empty());
+    assert!(sessions_at(7, &mut not_found).unwrap().is_empty());
+}
+
+#[test]
+fn nothing_found_for_a_drivers_file_is_an_error_and_saves_nothing() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let mut not_found = |url: &str| -> Result<String, FetchError> {
+        Err(FetchError::NotFound {
+            url: url.to_string(),
+        })
+    };
+    let result = fetch_with(dir.path(), 9135, 1, &mut not_found);
+    assert!(
+        matches!(result, Err(FetchError::NotFound { .. })),
+        "{result:?}"
+    );
+    assert!(!dir.path().join("9135/session.json").exists());
+}

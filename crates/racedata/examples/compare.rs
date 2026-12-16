@@ -7,6 +7,7 @@
 //! a lap is 4 words:  sim <session id> <driver id> <lap>   or   f1 <session key> <driver> <lap>
 //!   cargo run -p racedata --example compare -- crates/racedata/data/store sim 1794869519 123456 2 f1 9135 1 21
 //! the ids are in the export command's list (cargo run -p racedata --example export -- <store dir>)
+//! a 10th word writes the whole comparison as JSON there too (what the app gets), for a closer look
 
 use std::path::Path;
 
@@ -17,11 +18,11 @@ use racedata::compare::points::{BRAKE_PAIR_M, nearest};
 use racedata::compare::{Comparison, LapInput, compare};
 use racedata::read::{list_f1, read_f1_lap, read_lap, read_session};
 
-const USAGE: &str = "usage: compare <store dir> <sim|f1> <session> <driver> <lap> <sim|f1> <session> <driver> <lap>";
+const USAGE: &str = "usage: compare <store dir> <sim|f1> <session> <driver> <lap> <sim|f1> <session> <driver> <lap> [json file]";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.len() != 9 {
+    if args.len() != 9 && args.len() != 10 {
         eprintln!("{USAGE}");
         std::process::exit(2);
     }
@@ -33,6 +34,11 @@ fn main() {
         std::process::exit(1);
     });
     print(&result);
+    if let Some(file) = args.get(9) {
+        let json: String = serde_json::to_string(&result).expect("comparison as JSON");
+        std::fs::write(file, json).expect("write the JSON");
+        println!("\nwrote {file}");
+    }
 }
 
 // the store must already exist: Store::open would make a new, empty one at a mistyped path

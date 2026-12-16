@@ -322,3 +322,157 @@ fn f1_position_rows_that_dont_move_forward_are_dropped() {
         1e-9
     ));
 }
+
+// ---------- moved: back on the grid by where the lap really was ----------
+
+// a lap at 50 m/s whose throttle ramps 0 -> 1 over the km and shifts up at 500 m
+fn ramped() -> Aligned {
+    let data: LapData = constant(50.0, 60.0, 0.5);
+    let mut aligned: Aligned = sim(&data);
+    let throttle: Vec<f64> = aligned.grid.iter().map(|d| d / LENGTH).collect();
+    let gear: Vec<f64> = aligned
+        .grid
+        .iter()
+        .map(|d| if *d < 500.0 { 3.0 } else { 4.0 })
+        .collect();
+    aligned.channels.insert(String::from("throttle"), throttle);
+    aligned.channels.insert(String::from("gear"), gear);
+    aligned
+}
+
+#[test]
+fn a_lap_10_m_further_on_moves_10_m() {
+    let aligned: Aligned = ramped();
+    let along: Vec<f64> = aligned.grid.iter().map(|d| d + 10.0).collect();
+    let moved: Aligned = aligned.moved(&along, Source::Sim);
+    assert_eq!(moved.grid, aligned.grid);
+    let throttle: &[f64] = moved.channel("throttle").unwrap();
+    // what was at 300 m is at 310 m
+    assert!(close(throttle[310], 0.3, 1e-9), "{}", throttle[310]);
+    // before its first point: the first value, held
+    assert!(close(throttle[5], 0.0, 1e-9));
+    // gear holds, no blending: the shift moves to 510 m
+    let gear: &[f64] = moved.channel("gear").unwrap();
+    assert_eq!((gear[509], gear[510]), (3.0, 4.0));
+}
+
+#[test]
+fn time_keeps_running_before_the_first_point_and_starts_at_0() {
+    // 50 m/s all the way: moved or not, 0.02 s a meter
+    let aligned: Aligned = ramped();
+    let along: Vec<f64> = aligned.grid.iter().map(|d| d + 10.0).collect();
+    let moved: Aligned = aligned.moved(&along, Source::Sim);
+    assert_eq!(moved.time[0], 0.0);
+    for i in [5, 10, 300, 999] {
+        assert!(
+            close(moved.time[i], i as f64 / 50.0, 1e-6),
+            "{i}: {}",
+            moved.time[i]
+        );
+    }
+}
+
+#[test]
+fn position_goes_on_straight_before_the_first_point() {
+    let aligned: Aligned = ramped();
+    let along: Vec<f64> = aligned.grid.iter().map(|d| d + 10.0).collect();
+    let moved: Aligned = aligned.moved(&along, Source::Sim);
+    let (old, new) = (&aligned.position["lat"], &moved.position["lat"]);
+    // a straight line: 10 m before the old start (the test lap holds its first 0.5 m, so
+    // within a meter)
+    let per_m: f64 = (old[150] - old[50]) / 100.0;
+    assert!(close(new[0], old[0] - 10.0 * per_m, per_m.abs()));
+    assert!(new[0] != old[0]);
+    assert!(close(new[110], old[100], 1e-9));
+}
+
+#[test]
+fn samples_and_events_move_with_the_lap() {
+    let mut aligned: Aligned = ramped();
+    aligned.events = vec![Event {
+        distance: 400.0,
+        seconds: 2.0,
+        rows: 9,
+    }];
+    let along: Vec<f64> = aligned.grid.iter().map(|d| d + 10.0).collect();
+    let moved: Aligned = aligned.moved(&along, Source::Sim);
+    assert!(close(moved.events[0].distance, 410.0, 1e-9));
+    assert_eq!((moved.events[0].seconds, moved.events[0].rows), (2.0, 9));
+    assert!(close(
+        moved.sample_distance[100],
+        aligned.sample_distance[100] + 10.0,
+        1e-9
+    ));
+    assert_eq!(moved.sample_rows, aligned.sample_rows);
+}
+
+#[test]
+fn points_that_go_backwards_along_are_dropped() {
+    // one point sits behind the one before it (a bad nearest point): no panic, the rest holds
+    let aligned: Aligned = ramped();
+    let mut along: Vec<f64> = aligned.grid.clone();
+    along[300] = 250.0;
+    let moved: Aligned = aligned.moved(&along, Source::Sim);
+    let throttle: &[f64] = moved.channel("throttle").unwrap();
+    assert!(close(throttle[300], 0.3, 1e-9), "{}", throttle[300]);
+    assert!(close(throttle[600], 0.6, 1e-9));
+}
+
+#[test]
+fn an_along_that_never_moves_leaves_the_lap_as_it_was() {
+    let aligned: Aligned = ramped();
+    let along: Vec<f64> = vec![5.0; aligned.grid.len()];
+    assert_eq!(aligned.moved(&along, Source::Sim), aligned);
+}
+
+// ---------- smoothed_along ----------
+
+#[test]
+fn a_steady_offset_stays() {
+    let along: Vec<f64> = (0..1000).map(|i| i as f64 + 20.0).collect();
+    let smooth: Vec<f64> = smoothed_along(&along, 1.0);
+    assert!(smooth.iter().zip(&along).all(|(a, b)| close(*a, *b, 1e-9)));
+}
+
+#[test]
+fn wobble_is_averaged_out() {
+    // +-3 m every other point around a 20 m offset
+    let along: Vec<f64> = (0..1000)
+        .map(|i| i as f64 + 20.0 + if i % 2 == 0 { 3.0 } else { -3.0 })
+        .collect();
+    let smooth: Vec<f64> = smoothed_along(&along, 1.0);
+    for i in [0, 500, 999] {
+        assert!(close(smooth[i], i as f64 + 20.0, 0.1), "{i}: {}", smooth[i]);
+    }
+}
+
+#[test]
+fn a_slow_drift_is_kept() {
+    // 8 m off at the start, 35 m at the end (Spa's spread)
+    let off = |i: usize| 8.0 + 27.0 * i as f64 / 999.0;
+    let along: Vec<f64> = (0..1000).map(|i| i as f64 + off(i)).collect();
+    let smooth: Vec<f64> = smoothed_along(&along, 1.0);
+    // a straight drift averages to itself away from the ends
+    for i in [200, 500, 800] {
+        assert!(close(smooth[i], i as f64 + off(i), 1e-6), "{i}");
+    }
+}
+
+#[test]
+fn the_window_is_in_meters() {
+    // half-meter steps: ALONG_SMOOTH_M is 200 points each side, a constant offset still stays
+    let along: Vec<f64> = (0..1000).map(|i| i as f64 * 0.5 + 7.0).collect();
+    let smooth: Vec<f64> = smoothed_along(&along, 0.5);
+    assert!(close(smooth[600], 307.0, 1e-9), "{}", smooth[600]);
+}
+
+// ---------- extended ----------
+
+#[test]
+fn extended_goes_on_at_the_ends_pace() {
+    // 2 per meter, from 100 m to 200 m
+    let xs: Vec<f64> = (100..=200).map(f64::from).collect();
+    let ys: Vec<f64> = xs.iter().map(|x| 2.0 * x).collect();
+    let out: Vec<f64> = extended(&[0.0, 150.0, 250.0], &xs, &ys);
+    assert_eq!(out, vec![0.0, 300.0, 500.0]);
+}

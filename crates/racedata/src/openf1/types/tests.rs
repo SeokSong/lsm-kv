@@ -86,7 +86,7 @@ fn car_samples_with_every_channel() {
     assert_eq!(first.brake, 0.0);
     assert_eq!(first.n_gear, 2);
     assert_eq!(first.rpm, 6970.0);
-    assert_eq!(first.drs, 9);
+    assert_eq!(first.drs, Some(9));
 }
 
 #[test]

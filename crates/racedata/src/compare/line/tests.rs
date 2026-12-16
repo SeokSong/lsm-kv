@@ -82,7 +82,7 @@ fn a_standing_target_has_no_direction_and_counts_0() {
 #[test]
 fn a_circle_has_its_radius() {
     let (x, y) = circle(80.0, 300);
-    let radius: Vec<Option<f64>> = turn_radius(&x, &y, 1.0);
+    let radius: Vec<Option<f64>> = turn_radius(&x, &y, 1.0, &[]);
     for r in &radius[10..290] {
         assert!(close(r.unwrap(), 80.0, 1e-6), "{r:?}");
     }
@@ -92,7 +92,7 @@ fn a_circle_has_its_radius() {
 fn the_ends_have_no_radius() {
     // the window needs TURN_WINDOW_M of line on both sides
     let (x, y) = circle(80.0, 300);
-    let radius: Vec<Option<f64>> = turn_radius(&x, &y, 1.0);
+    let radius: Vec<Option<f64>> = turn_radius(&x, &y, 1.0, &[]);
     assert!(radius[..10].iter().all(Option::is_none));
     assert!(radius[290..].iter().all(Option::is_none));
     assert_eq!(radius.len(), 300);
@@ -101,15 +101,15 @@ fn the_ends_have_no_radius() {
 #[test]
 fn a_straight_has_no_radius() {
     let (x, y) = north(100, 0.0);
-    assert!(turn_radius(&x, &y, 1.0).iter().all(Option::is_none));
+    assert!(turn_radius(&x, &y, 1.0, &[]).iter().all(Option::is_none));
 }
 
 #[test]
 fn a_gentle_bend_counts_as_straight() {
     let (x, y) = circle(MAX_TURN_RADIUS_M * 2.0, 200);
-    assert!(turn_radius(&x, &y, 1.0).iter().all(Option::is_none));
+    assert!(turn_radius(&x, &y, 1.0, &[]).iter().all(Option::is_none));
     let (x, y) = circle(MAX_TURN_RADIUS_M * 0.9, 200);
-    assert!(turn_radius(&x, &y, 1.0)[100].is_some());
+    assert!(turn_radius(&x, &y, 1.0, &[])[100].is_some());
 }
 
 #[test]
@@ -118,7 +118,70 @@ fn the_window_is_in_meters_not_points() {
     let r: f64 = 60.0;
     let x: Vec<f64> = (0..400).map(|i| r * (i as f64 * 0.5 / r).cos()).collect();
     let y: Vec<f64> = (0..400).map(|i| r * (i as f64 * 0.5 / r).sin()).collect();
-    let radius: Vec<Option<f64>> = turn_radius(&x, &y, 0.5);
+    let radius: Vec<Option<f64>> = turn_radius(&x, &y, 0.5, &[]);
     assert!(radius[19].is_none());
     assert!(close(radius[20].unwrap(), r, 1e-6));
+}
+
+// a circle measured every `gap` m (the samples), straight lines between them on a 1 m grid:
+// what an OpenF1 lap looks like after align
+fn sampled_circle(r: f64, n: usize, gap: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let (cx, cy) = circle(r, n);
+    let samples: Vec<f64> = (0..n).step_by(gap).map(|i| i as f64).collect();
+    let mut x: Vec<f64> = Vec::with_capacity(n);
+    let mut y: Vec<f64> = Vec::with_capacity(n);
+    for i in 0..n {
+        let a: usize = i / gap * gap;
+        let b: usize = (a + gap).min(n - 1);
+        let f: f64 = if b == a {
+            0.0
+        } else {
+            (i - a) as f64 / (b - a) as f64
+        };
+        x.push(cx[a] + (cx[b] - cx[a]) * f);
+        y.push(cy[a] + (cy[b] - cy[a]) * f);
+    }
+    (x, y, samples)
+}
+
+#[test]
+fn a_circle_measured_every_20_m_has_its_radius() {
+    let (x, y, samples) = sampled_circle(80.0, 600, 20);
+    let radius: Vec<Option<f64>> = turn_radius(&x, &y, 1.0, &samples);
+    for r in &radius[60..540] {
+        let r: f64 = r.expect("a radius in the middle");
+        assert!(close(r, 80.0, 8.0), "{r}");
+    }
+}
+
+#[test]
+fn without_its_samples_the_same_line_comes_out_jagged() {
+    // what the comparison showed before: straight pieces and sharp joints
+    let (x, y, _) = sampled_circle(80.0, 600, 20);
+    let radius: Vec<Option<f64>> = turn_radius(&x, &y, 1.0, &[]);
+    assert!(
+        radius[60..540]
+            .iter()
+            .any(|r| r.is_none_or(|r| !close(r, 80.0, 20.0)))
+    );
+}
+
+#[test]
+fn far_apart_samples_widen_the_window() {
+    // 20 m gaps: the window is 40 m, so the first 40 points have none
+    let (x, y, samples) = sampled_circle(80.0, 600, 20);
+    let radius: Vec<Option<f64>> = turn_radius(&x, &y, 1.0, &samples);
+    assert!(radius[..40].iter().all(Option::is_none));
+    assert!(radius[41].is_some());
+}
+
+#[test]
+fn close_samples_barely_change_a_circle() {
+    // iRacing: a sample about every meter
+    let (x, y) = circle(80.0, 300);
+    let samples: Vec<f64> = (0..300).map(|i| i as f64).collect();
+    let radius: Vec<Option<f64>> = turn_radius(&x, &y, 1.0, &samples);
+    for r in &radius[10..290] {
+        assert!(close(r.unwrap(), 80.0, 0.5), "{r:?}");
+    }
 }

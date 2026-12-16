@@ -140,6 +140,103 @@ fn an_f1_target_is_fitted_onto_a_sim_comparison() {
     assert_eq!(result.target.map.as_ref().unwrap().frame, MapFrame::LatLon);
 }
 
+// a lopsided loop (no symmetry for the fit to hide a slide in), as a point at each lap fraction:
+// meters east / north
+fn on_loop(pct: f64) -> (f64, f64) {
+    let t: f64 = pct * std::f64::consts::TAU;
+    (
+        150.0 * t.cos() + 30.0 * (3.0 * t).cos(),
+        100.0 * t.sin() + 20.0 * (2.0 * t).sin(),
+    )
+}
+
+// a sim lap and an F1 lap around the loop at 50 m/s, the throttle ramping 0 -> 1 over the lap.
+// the F1 lap's own fraction is `slide_m` behind where it really is (OpenF1's speed x time)
+fn loop_laps(slide_m: f64) -> (LapInput, LapInput) {
+    let n: usize = 2001;
+    let pct: Vec<f64> = (0..n).map(|i| i as f64 / (n - 1) as f64).collect();
+    let time: Vec<f64> = pct.iter().map(|p| p * LENGTH / 50.0).collect();
+    let throttle: Vec<f64> = pct.clone();
+    let series = |name: &str, values: Vec<f64>| crate::read::Series {
+        name: name.into(),
+        values,
+    };
+    // sim: lat / lon, ~111 km a degree north, a little less east at 50 degrees
+    let mut sim: LapData = lap(&time, &pct, &[("throttle", throttle.clone())]);
+    let (lat0, lon0): (f64, f64) = (50.0, 5.0);
+    let east: f64 = lat0.to_radians().cos() * points::EARTH_RADIUS_M;
+    let (lat, lon): (Vec<f64>, Vec<f64>) = pct
+        .iter()
+        .map(|p| {
+            let (x, y) = on_loop(*p);
+            (
+                lat0 + (y / points::EARTH_RADIUS_M).to_degrees(),
+                lon0 + (x / east).to_degrees(),
+            )
+        })
+        .unzip();
+    sim.position = vec![series("lat", lat), series("lon", lon)];
+    // F1: x / y in OpenF1 units (decimeters), turned 40 degrees, each one slide_m further on
+    let mut f1: LapData = lap(&time, &pct, &[("throttle", throttle)]);
+    let (sin, cos) = 40f64.to_radians().sin_cos();
+    let (x, y): (Vec<f64>, Vec<f64>) = pct
+        .iter()
+        .map(|p| {
+            let (x, y) = on_loop(p + slide_m / LENGTH);
+            (
+                (cos * x - sin * y) / OPENF1_UNITS_TO_M,
+                (sin * x + cos * y) / OPENF1_UNITS_TO_M,
+            )
+        })
+        .unzip();
+    f1.position = vec![series("x", x), series("y", y)];
+    f1.position_time = time;
+    (input(Source::Sim, 1, sim), input(Source::F1, 21, f1))
+}
+
+#[test]
+fn an_f1_lap_moves_to_where_its_line_really_is() {
+    let (sim, f1) = loop_laps(10.0);
+    let result: Comparison = compare(&sim, &f1).unwrap();
+    let (t, c) = (
+        result.target.map.as_ref().unwrap(),
+        result.comparison.map.as_ref().unwrap(),
+    );
+    assert!(c.fit.as_ref().unwrap().rms_m < 1.0);
+    // the same meter is the same place now (it was 10 m apart). not the first 10 m: there the
+    // F1 line is carried on straight, and this loop starts in a hairpin (Spa's line is on a
+    // straight)
+    for i in [20, 250, 500, 990] {
+        let gap: f64 = (t.x[i] - c.x[i]).hypot(t.y[i] - c.y[i]);
+        assert!(gap < 1.0, "{i}: {gap} m apart");
+    }
+    // and the channels went with it: what F1 said at 300 m was really at 310 m
+    let throttle: &Vec<f64> = &result.comparison.channels["throttle"];
+    assert!(close(throttle[310], 0.3, 0.005), "{}", throttle[310]);
+    // the same speed on the same line: no time between them, start to end
+    assert!(
+        result.delta.iter().all(|d| d.abs() < 0.02),
+        "{:?}",
+        &result.delta[..20]
+    );
+}
+
+#[test]
+fn an_f1_target_moves_too() {
+    let (sim, f1) = loop_laps(10.0);
+    let result: Comparison = compare(&f1, &sim).unwrap();
+    let throttle: &Vec<f64> = &result.target.channels["throttle"];
+    assert!(close(throttle[310], 0.3, 0.005), "{}", throttle[310]);
+}
+
+#[test]
+fn without_a_slide_nothing_moves() {
+    let (sim, f1) = loop_laps(0.0);
+    let result: Comparison = compare(&sim, &f1).unwrap();
+    let throttle: &Vec<f64> = &result.comparison.channels["throttle"];
+    assert!(close(throttle[300], 0.3, 0.005), "{}", throttle[300]);
+}
+
 #[test]
 fn braking_points_and_corners_are_in_meters() {
     let n: usize = 1001;
@@ -272,7 +369,25 @@ fn verstappens_pole_lap_on_the_sim_track() {
     assert!(close(sum, result.full_track.difference, 1e-9));
     // the F1 line moved onto the sim line (a straight line here, so a poor fit, but one frame)
     assert!(result.line_distance.is_some());
-    assert!(result.comparison.map.as_ref().unwrap().fit.is_some());
+    let fit: &MapFit = result
+        .comparison
+        .map
+        .as_ref()
+        .unwrap()
+        .fit
+        .as_ref()
+        .unwrap();
+    // too poor to move the lap by: it stays on its own lap fraction
+    assert!(fit.rms_m > MOVE_MAX_RMS_M, "{fit:?}");
+    let unmoved: Aligned = align(
+        &real.f1.data,
+        Source::F1,
+        real.sim.track_length_m,
+        STEP_M,
+        MIN_EVENT_S,
+    )
+    .unwrap();
+    assert_eq!(result.comparison.time, unmoved.time);
     // OpenF1 has x / y: a map, in meters, and a turn radius in the corners
     assert!(result.comparison.map.is_some());
     let radius: Vec<f64> = result

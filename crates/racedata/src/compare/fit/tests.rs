@@ -41,7 +41,9 @@ fn max_gap(ax: &[f64], ay: &[f64], bx: &[f64], by: &[f64]) -> f64 {
 fn a_turned_and_shifted_line_goes_back_onto_the_fixed_one() {
     let (x, y) = track();
     let (mx, my) = moved(&x, &y, 30.0, 1500.0, -800.0);
-    let (fx, fy, fit) = fit_onto(&x, &y, &mx, &my, 1.0).unwrap();
+    let Fitted {
+        x: fx, y: fy, fit, ..
+    } = fit_onto(&x, &y, &mx, &my, 1.0).unwrap();
     assert!(close(fit.rotation_deg, -30.0, 1e-6), "{fit:?}");
     assert!(!fit.mirrored);
     assert!(fit.rms_m < 1e-6, "{fit:?}");
@@ -58,7 +60,9 @@ fn a_flipped_line_is_found_and_flipped_back() {
         20.0,
         300.0,
     );
-    let (fx, fy, fit) = fit_onto(&x, &y, &mx, &my, 1.0).unwrap();
+    let Fitted {
+        x: fx, y: fy, fit, ..
+    } = fit_onto(&x, &y, &mx, &my, 1.0).unwrap();
     assert!(fit.mirrored, "{fit:?}");
     assert!(max_gap(&x, &y, &fx, &fy) < 1e-6);
 }
@@ -72,9 +76,34 @@ fn a_line_slid_along_the_track_still_fits() {
     let sx: Vec<f64> = (0..n).map(|i| x[(i + 15) % n]).collect();
     let sy: Vec<f64> = (0..n).map(|i| y[(i + 15) % n]).collect();
     let (mx, my) = moved(&sx, &sy, 12.0, -400.0, 90.0);
-    let (_, _, fit) = fit_onto(&x, &y, &mx, &my, 1.0).unwrap();
+    let Fitted { fit, along, .. } = fit_onto(&x, &y, &mx, &my, 1.0).unwrap();
     assert!(close(fit.rotation_deg, -12.0, 0.2), "{fit:?}");
     assert!(fit.rms_m < 0.5, "{fit:?}");
+    // and it says where each point really is: 15 m further on
+    for i in [0, 500, 1500, n - 1] {
+        assert!(close(along[i], i as f64 + 15.0, 1.0), "{i}: {}", along[i]);
+    }
+}
+
+#[test]
+fn along_is_not_wrapped_at_the_start() {
+    // each point 10 m back: the first ones sit before the fixed line's start, below 0
+    let (x, y) = track();
+    let n: usize = x.len();
+    let sx: Vec<f64> = (0..n).map(|i| x[(i + n - 10) % n]).collect();
+    let sy: Vec<f64> = (0..n).map(|i| y[(i + n - 10) % n]).collect();
+    let Fitted { along, .. } = fit_onto(&x, &y, &sx, &sy, 1.0).unwrap();
+    assert!(close(along[0], -10.0, 0.5), "{}", along[0]);
+    assert!(close(along[5], -5.0, 0.5), "{}", along[5]);
+    assert!(close(along[n / 2], (n / 2) as f64 - 10.0, 0.5));
+}
+
+#[test]
+fn along_is_in_meters() {
+    // half-meter steps: point i is at i / 2 m
+    let (x, y) = track();
+    let Fitted { along, .. } = fit_onto(&x, &y, &x, &y, 0.5).unwrap();
+    assert!(close(along[1000], 500.0, 1e-6), "{}", along[1000]);
 }
 
 #[test]
@@ -92,7 +121,7 @@ fn a_real_line_difference_survives_the_fit() {
         oy[i] = y[i] + 2.0 * dx / length;
     }
     let (mx, my) = moved(&ox, &oy, 45.0, 700.0, 700.0);
-    let (fx, fy, _) = fit_onto(&x, &y, &mx, &my, 1.0).unwrap();
+    let Fitted { x: fx, y: fy, .. } = fit_onto(&x, &y, &mx, &my, 1.0).unwrap();
     let d: Vec<f64> = line_distance(&x, &y, &fx, &fy);
     assert!(close(d[960], 2.0, 0.2), "{}", d[960]);
     assert!(close(d[300], 0.0, 0.2), "{}", d[300]);

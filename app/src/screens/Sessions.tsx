@@ -1,4 +1,5 @@
-// screen 2: the sessions of one track + car. compare from one, or delete one (asked first)
+// screen 2: the sessions of one track + car. click a row to compare from it, or delete one
+// (asked first)
 import { useEffect, useState } from "react";
 
 import { api } from "../api";
@@ -74,12 +75,13 @@ export function Sessions({ track, onCompare, onChanged, onMessage }: Props) {
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.session_id}>
+              <tr key={row.session_id} className="clickable" onClick={() => confirming !== row.session_id && onCompare(row)}>
                 <td>{dateTime(row.started)}</td>
                 <td className="num">{row.laps}</td>
                 <td className="num mono">{lapTime(row.fastest)}</td>
                 <td className="num">{drivingTime(row.driving_time_s)}</td>
-                <td className="actions">
+                {/* the delete buttons are in the row: their clicks don't open it */}
+                <td className="actions" onClick={(e) => e.stopPropagation()}>
                   {confirming === row.session_id ? (
                     <>
                       <span className="warn">Delete this session? This can't be undone.</span>
@@ -92,7 +94,6 @@ export function Sessions({ track, onCompare, onChanged, onMessage }: Props) {
                     </>
                   ) : (
                     <>
-                      <button onClick={() => onCompare(row)}>Compare</button>
                       <button className="icon" title="Delete" onClick={() => setConfirming(row.session_id)}>
                         🗑
                       </button>

@@ -402,3 +402,222 @@ svg.outline text {
   display: block;
   margin-top: 12px;
 }
+
+/* the segment bar, clickable on the analysis screen. picked: filled dark red, like VRS */
+.segment.clickable {
+  cursor: pointer;
+}
+.segment.clickable:hover {
+  background: var(--row);
+}
+.segment.picked {
+  background: #5a1d22;
+}
+.small {
+  font-size: 12px;
+}
+
+/* the analysis screen fills the window under the top bar */
+.analysis {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 92px);
+  gap: 8px;
+}
+.analysis-head {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.analysis-head .segment-bar {
+  flex: 1;
+  margin-bottom: 0;
+}
+.head-buttons {
+  display: flex;
+  gap: 4px;
+}
+.analysis-title {
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+.analysis-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+}
+.analysis-left {
+  width: 38%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.analysis-charts {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.map {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--panel);
+  border-radius: 6px;
+}
+.map svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.map .band {
+  fill: none;
+  stroke: #3a3f47;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.map .line {
+  fill: none;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+.map .target-line {
+  stroke: var(--target);
+}
+.map .comparison-line {
+  stroke: #e5484d;
+  stroke-dasharray: 5 4;
+}
+.empty-map {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.map-note {
+  position: absolute;
+  bottom: 6px;
+  left: 10px;
+  font-size: 12px;
+}
+
+.inputs {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 10px;
+  text-align: center;
+}
+.pedal .bars {
+  display: flex;
+  gap: 4px;
+  height: 76px;
+}
+.pedal .bar {
+  width: 14px;
+  background: var(--row);
+  display: flex;
+  align-items: flex-end;
+}
+.pedal .fill {
+  width: 100%;
+}
+.pedal .fill.comparison {
+  background: #e5484d;
+}
+.gears span {
+  font-size: 34px;
+  font-weight: 600;
+  margin: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart {
+  display: flex;
+  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
+}
+.chart-label {
+  width: 150px;
+  flex: none;
+  padding: 4px 8px;
+}
+.chart-name {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+.chart-big {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  margin: 6px 0;
+}
+.chart-laps {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.plot {
+  flex: 1;
+  min-width: 0;
+}
+.plot .u-cursor-x {
+  border-right: 1px solid #e6e8eb;
+}
+
+.playback {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+.playback input[type="range"] {
+  flex: 1;
+}
+.playback select {
+  font: inherit;
+  color: var(--text);
+  background: var(--row);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px;
+}
+.playback .play {
+  width: 40px;
+}
+.clock {
+  min-width: 140px;
+  text-align: right;
+}
+
+/* the analysis screen's lap panel: the two sides, dropping down from the title line */
+.lap-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 10;
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+.lap-panel .compare-row {
+  margin: 10px 0 0;
+}
+.analysis-title .switch {
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 2px 4px;
+  margin-left: -4px;
+}
+.analysis-title .switch:hover {
+  background: #262a31;
+}

@@ -109,18 +109,28 @@ export interface MapLine {
   fit: { rotation_deg: number; rms_m: number } | null;
 }
 
-// one lap of a comparison (the per-meter channels are there too, for the analysis screen)
+// one lap of a comparison: a value per grid point
 export interface ComparedLap {
   key: LapKey;
   label: string;
   source: Source;
   lap_time: number;
+  // s into the lap
+  time: number[];
+  // speed m/s, throttle / brake 0..1, gear, steering rad (sim only), rpm, ...
+  channels: Record<string, number[]>;
   map: MapLine | null;
+  // m, null on straights (over 500 m)
+  turn_radius: (number | null)[];
 }
 
 export interface Comparison {
   track_length_m: number;
   step_m: number;
+  // m, one per point
+  grid: number[];
+  // target - comparison, s
+  delta: number[];
   target: ComparedLap;
   comparison: ComparedLap;
   full_track: SegmentTime;

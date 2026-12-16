@@ -161,6 +161,33 @@ fn telemetry_has_the_openf1_channels_and_nothing_it_does_not_send() {
 }
 
 #[test]
+fn no_drs_from_openf1_is_no_drs_column() {
+    // 2026 on: drs is null in every sample
+    let mut session: CachedSession = session();
+    for sample in &mut session.car {
+        sample.drs = None;
+    }
+    let lap: F1Lap = pole(&session);
+    let chunk: Chunk = telemetry_chunk(&session, &lap, lap.car_rows.clone(), SPA_LENGTH_M).unwrap();
+    assert!(chunk.column(DRS).is_none());
+    assert!(chunk.column(SPEED).is_some());
+}
+
+#[test]
+fn a_sample_missing_drs_among_others_is_off() {
+    let mut session: CachedSession = session();
+    let lap: F1Lap = pole(&session);
+    let first: usize = lap.car_rows.start;
+    session.car[first].drs = None;
+    let chunk: Chunk = telemetry_chunk(&session, &lap, first..first + 3, SPA_LENGTH_M).unwrap();
+    let Some(ColumnData::U8(drs)) = chunk.column(DRS) else {
+        panic!("a DRS column");
+    };
+    assert_eq!(drs[0], 0);
+    assert_eq!(drs[1], session.car[first + 1].drs.unwrap() as u8);
+}
+
+#[test]
 fn time_is_microseconds_since_the_session_start() {
     // D2: the chunk starts at its first sample, counted from the session's date_start
     let session: CachedSession = session();
@@ -194,7 +221,7 @@ fn telemetry_values_in_our_units() {
     assert_eq!(f32s(&chunk, BRAKE), brake);
     assert_eq!(f32s(&chunk, RPM), rpm);
     let gear: Vec<i8> = car.iter().map(|s| s.n_gear as i8).collect();
-    let drs: Vec<u8> = car.iter().map(|s| s.drs as u8).collect();
+    let drs: Vec<u8> = car.iter().map(|s| s.drs.unwrap() as u8).collect();
     assert_eq!(chunk.column(GEAR), Some(&ColumnData::I8(gear)));
     assert_eq!(chunk.column(DRS), Some(&ColumnData::U8(drs)));
 }

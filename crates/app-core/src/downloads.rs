@@ -14,6 +14,7 @@ use std::thread::JoinHandle;
 use lsm_kv::store::Store;
 use racedata::openf1::fetch::{FetchError, drivers, fetch_with, files, sessions_at};
 use racedata::openf1::import::import_openf1;
+use racedata::openf1::time::parse_date;
 use racedata::openf1::types::{Driver, Session};
 use racedata::read::read_f1_driver;
 use serde::Serialize;
@@ -64,14 +65,17 @@ pub struct F1Driver {
     pub team: Option<String>,
 }
 
-// every session at a circuit from FIRST_YEAR on, the newest first
+// every session at a circuit from FIRST_YEAR on that has started by now_us (unix us), the newest
+// first. OpenF1 lists the weekends still to come too, with no drivers or data yet
 pub fn f1_sessions(
     circuit: u32,
+    now_us: i64,
     get: &mut dyn FnMut(&str) -> Result<String, FetchError>,
 ) -> Result<Vec<F1Session>, AppError> {
+    let started = |s: &Session| parse_date(&s.date_start).is_none_or(|start| start <= now_us);
     let mut list: Vec<F1Session> = sessions_at(circuit, get)?
         .into_iter()
-        .filter(|s: &Session| s.year >= FIRST_YEAR)
+        .filter(|s: &Session| s.year >= FIRST_YEAR && started(s))
         .map(|s| F1Session {
             session_key: s.session_key,
             session_name: s.session_name,

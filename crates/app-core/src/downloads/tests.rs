@@ -23,6 +23,13 @@ fn saved(file: &str) -> String {
 const NEW_SESSION: &str = r#"{"session_key": 9999, "session_name": "Race", "session_type": "Race",
     "date_start": "2025-07-27T13:00:00+00:00", "circuit_key": 7, "circuit_short_name": "Spa-Francorchamps", "year": 2025}"#;
 
+// a 2027 session at Spa, not held yet: the picker leaves it out (before NOW)
+const FUTURE_SESSION: &str = r#"{"session_key": 92713215, "session_name": "Race", "session_type": "Race",
+    "date_start": "2027-07-25T13:00:00+00:00", "circuit_key": 7, "circuit_short_name": "Spa-Francorchamps", "year": 2027}"#;
+
+// "now" in the tests: 2026-12-16 00:00 UTC, unix us
+const NOW: i64 = 1_797_379_200_000_000;
+
 // a 2019 session at Spa: the picker leaves it out
 const OLD_SESSION: &str = r#"{"session_key": 1, "session_name": "Race", "session_type": "Race",
     "date_start": "2019-09-01T13:10:00+00:00", "circuit_key": 7, "circuit_short_name": "Spa-Francorchamps", "year": 2019}"#;
@@ -39,11 +46,14 @@ fn fake(url: &str) -> Result<String, FetchError> {
     let body: String = match url {
         u if u == format!("{API}/sessions?circuit_key=7") => {
             format!(
-                "[{OLD_SESSION}, {}, {NEW_SESSION}]",
+                "[{OLD_SESSION}, {}, {NEW_SESSION}, {FUTURE_SESSION}]",
                 one("9135/session.json")
             )
         }
         u if u == format!("{API}/sessions?session_key=9135") => saved("9135/session.json"),
+        u if u == format!("{API}/drivers?session_key=92713215") => {
+            return Err(FetchError::NotFound { url: u.to_string() });
+        }
         u if u == format!("{API}/drivers?session_key=9135") => saved("9135/drivers.json"),
         u if u == format!("{API}/laps?session_key=9135&driver_number=1") => {
             saved("9135/1/laps.json")
@@ -75,11 +85,43 @@ fn setup() -> (TempDir, Arc<Store>, PathBuf) {
 
 #[test]
 fn the_sessions_at_a_circuit_from_2023_on() {
-    let list: Vec<F1Session> = f1_sessions(7, &mut fake).unwrap();
+    let list: Vec<F1Session> = f1_sessions(7, NOW, &mut fake).unwrap();
     let keys: Vec<u32> = list.iter().map(|s| s.session_key).collect();
     assert_eq!(keys, vec![9999, 9135]);
     assert_eq!(list[1].session_name, "Qualifying");
     assert_eq!(list[1].year, 2023);
+}
+
+#[test]
+fn a_session_still_to_come_shows_once_it_starts() {
+    let start: i64 = parse_date("2027-07-25T13:00:00+00:00").unwrap();
+    let keys = |now: i64| -> Vec<u32> {
+        f1_sessions(7, now, &mut fake)
+            .unwrap()
+            .iter()
+            .map(|s| s.session_key)
+            .collect()
+    };
+    assert!(!keys(start - 1).contains(&92713215));
+    assert_eq!(keys(start)[0], 92713215);
+}
+
+#[test]
+fn a_session_without_drivers_yet_has_none() {
+    // OpenF1's 404, "No results found"
+    assert!(f1_drivers(92713215, &mut fake).unwrap().is_empty());
+}
+
+#[test]
+fn nothing_found_says_so() {
+    let error: AppError = AppError::from(FetchError::NotFound {
+        url: format!("{API}/laps?session_key=1"),
+    });
+    assert!(
+        error.message.starts_with("OpenF1 has no data there (yet)"),
+        "{}",
+        error.message
+    );
 }
 
 #[test]
@@ -105,7 +147,7 @@ fn a_driver_listed_twice_is_picked_once() {
 
 #[test]
 fn no_network_is_an_error_to_show() {
-    let error: AppError = f1_sessions(99, &mut fake).unwrap_err();
+    let error: AppError = f1_sessions(99, NOW, &mut fake).unwrap_err();
     assert!(
         error.message.starts_with("OpenF1 didn't answer (404)"),
         "{}",

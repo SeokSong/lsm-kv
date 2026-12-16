@@ -1,19 +1,20 @@
 // the window: a top bar (back, where you are, import), then one screen at a time
-//   home -> a track + car's sessions -> the lap picker
+//   home -> a track + car's sessions -> the lap picker -> the analysis
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 
 import { api } from "./api";
 import { errorText } from "./format";
 import { Home } from "./screens/Home";
-import { LapPicker } from "./screens/LapPicker";
+import { Compare } from "./screens/Compare";
 import { Sessions } from "./screens/Sessions";
 import type { SessionRow, TrackCar } from "./types";
 
 type View =
   | { screen: "home" }
   | { screen: "sessions"; track: TrackCar }
-  | { screen: "picker"; track: TrackCar; from: SessionRow | null };
+  // the lap picker, then the analysis (analysis: it's open). round: a new one starts the picks over
+  | { screen: "picker"; track: TrackCar; from: SessionRow | null; analysis: boolean; round: number };
 
 export function App() {
   const [view, setView] = useState<View>({ screen: "home" });
@@ -54,7 +55,9 @@ export function App() {
   };
 
   const back = () => {
-    if (view.screen === "picker") setView({ screen: "sessions", track: view.track });
+    // from the analysis: the picker again, the laps back to how they start
+    if (view.screen === "picker" && view.analysis) setView({ ...view, analysis: false, round: view.round + 1 });
+    else if (view.screen === "picker") setView({ screen: "sessions", track: view.track });
     else setView({ screen: "home" });
   };
 
@@ -72,7 +75,7 @@ export function App() {
         {view.screen !== "home" && (
           <span className="crumb">
             {view.track.track_name} · {view.track.car}
-            {view.screen === "picker" ? " · laps" : ""}
+            {view.screen === "picker" ? (view.analysis ? " · analysis" : " · laps") : ""}
           </span>
         )}
         <div className="spacer" />
@@ -98,12 +101,20 @@ export function App() {
         {view.screen === "sessions" && (
           <Sessions
             track={view.track}
-            onCompare={(from) => setView({ screen: "picker", track: view.track, from })}
+            onCompare={(from) => setView({ screen: "picker", track: view.track, from, analysis: false, round: 0 })}
             onChanged={loadHome}
             onMessage={setMessage}
           />
         )}
-        {view.screen === "picker" && <LapPicker track={view.track} from={view.from} onMessage={setMessage} />}
+        {view.screen === "picker" && (
+          <Compare
+            key={view.round}
+            track={view.track}
+            from={view.from}
+            onMessage={setMessage}
+            onAnalysis={() => setView((v) => (v.screen === "picker" ? { ...v, analysis: true } : v))}
+          />
+        )}
       </div>
     </div>
   );

@@ -7,6 +7,9 @@
 //      on the 80 % that agree best (real line differences stay out of the fit), until it settles
 //      (lap fractions differ by ~18 m along the track: OpenF1's comes from speed x time)
 //
+// it also says where each point really is along the fixed line (`along`): the F1 lap is then
+// put back on the grid by that, not by its own lap fraction (Aligned::moved)
+//
 // no scaling: both lines are in meters already (OpenF1 x 0.1). measured on Spa: the best scale
 // was 0.999, a rotation of 2 degrees, the lines ~2 m apart after the fit. a free scale could
 // shrink a line to hide a real difference in where the cars drove
@@ -35,6 +38,17 @@ pub struct MapFit {
     pub shift_y: f64,
     // after the fit: each moved point to its nearest point on the fixed line, root mean square, m
     pub rms_m: f64,
+}
+
+// the moved line, a point per grid point, m. along: for each point, how far along the fixed line
+// its nearest point is, m from the fixed line's start. not wrapped: a point just before the start
+// can be below 0, one past the end above the length
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fitted {
+    pub x: Vec<f64>,
+    pub y: Vec<f64>,
+    pub fit: MapFit,
+    pub along: Vec<f64>,
 }
 
 // a turn + shift: (x, y) -> (cos x - sin y + shift_x, sin x + cos y + shift_y), after an
@@ -96,20 +110,33 @@ fn best_rigid(fixed: &[(f64, f64)], moving: &[(f64, f64)], mirrored: bool) -> Ri
     }
 }
 
+// the nearest point on the fixed line, and where it is along it, in points from the start
+// (2.5: halfway from point 2 to point 3)
+#[derive(Debug, Clone, Copy)]
+struct Nearest {
+    point: (f64, f64),
+    along: f64,
+}
+
 // for each point: the nearest point on the fixed line (between its points, not only at them),
 // looking within `window` points of its own index. a lap is a loop: the search wraps around
 // the line, the last point joins the first
-fn nearest_on_line(fixed: &[(f64, f64)], moved: &[(f64, f64)], window: usize) -> Vec<(f64, f64)> {
+fn nearest_on_line(fixed: &[(f64, f64)], moved: &[(f64, f64)], window: usize) -> Vec<Nearest> {
     let n: usize = fixed.len();
     let window: usize = window.min(n / 2);
     moved
         .iter()
         .enumerate()
         .map(|(i, (x, y))| {
-            let mut best: (f64, f64) = fixed[i % n];
+            let mut best: Nearest = Nearest {
+                point: fixed[i % n],
+                along: i as f64,
+            };
             let mut best_d: f64 = f64::INFINITY;
             for k in 0..=2 * window {
-                let j: usize = (i + n + k - window) % n;
+                // unwrapped: below 0 before the start, n and up past the end
+                let unwrapped: isize = i as isize + k as isize - window as isize;
+                let j: usize = unwrapped.rem_euclid(n as isize) as usize;
                 let (ax, ay) = fixed[j];
                 let (bx, by) = fixed[(j + 1) % n];
                 let (dx, dy) = (bx - ax, by - ay);
@@ -124,12 +151,19 @@ fn nearest_on_line(fixed: &[(f64, f64)], moved: &[(f64, f64)], window: usize) ->
                 let d: f64 = (point.0 - x).powi(2) + (point.1 - y).powi(2);
                 if d < best_d {
                     best_d = d;
-                    best = point;
+                    best = Nearest {
+                        point,
+                        along: unwrapped as f64 + t,
+                    };
                 }
             }
             best
         })
         .collect()
+}
+
+fn points(nearest: &[Nearest]) -> Vec<(f64, f64)> {
+    nearest.iter().map(|n| n.point).collect()
 }
 
 // indexes of the share of points closest to their partners
@@ -162,7 +196,7 @@ pub fn fit_onto(
     x: &[f64],
     y: &[f64],
     step_m: f64,
-) -> Option<(Vec<f64>, Vec<f64>, MapFit)> {
+) -> Option<Fitted> {
     if x.is_empty() || x.len() != fixed_x.len() {
         return None;
     }
@@ -187,7 +221,7 @@ pub fn fit_onto(
     let mut last_rms: f64 = f64::INFINITY;
     for _ in 0..FIT_ROUNDS {
         let moved: Vec<(f64, f64)> = moved_by(&rigid);
-        let partners: Vec<(f64, f64)> = nearest_on_line(&fixed, &moved, window);
+        let partners: Vec<(f64, f64)> = points(&nearest_on_line(&fixed, &moved, window));
         let now: f64 = rms(&partners, &moved);
         if last_rms - now < FIT_SETTLED_M {
             break;
@@ -200,7 +234,8 @@ pub fn fit_onto(
     }
 
     let moved: Vec<(f64, f64)> = moved_by(&rigid);
-    let partners: Vec<(f64, f64)> = nearest_on_line(&fixed, &moved, window);
+    let nearest: Vec<Nearest> = nearest_on_line(&fixed, &moved, window);
+    let partners: Vec<(f64, f64)> = points(&nearest);
     let fit: MapFit = MapFit {
         rotation_deg: rigid.sin.atan2(rigid.cos).to_degrees(),
         mirrored: rigid.mirrored,
@@ -208,8 +243,13 @@ pub fn fit_onto(
         shift_y: rigid.shift_y,
         rms_m: rms(&partners, &moved),
     };
-    let (out_x, out_y): (Vec<f64>, Vec<f64>) = moved.into_iter().unzip();
-    Some((out_x, out_y, fit))
+    let (x, y): (Vec<f64>, Vec<f64>) = moved.into_iter().unzip();
+    Some(Fitted {
+        x,
+        y,
+        fit,
+        along: nearest.iter().map(|n| n.along * step_m).collect(),
+    })
 }
 
 #[cfg(test)]
