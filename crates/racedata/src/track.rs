@@ -1,6 +1,6 @@
 // the track table (tracks/tracks.toml, built into the program): which iRacing tracks and
 // OpenF1 circuits are the same place, and where their sectors start. md/TRACKS.md
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 const TRACKS_TOML: &str = include_str!("../tracks/tracks.toml");
 
@@ -13,6 +13,19 @@ pub struct Track {
     // where sector 2, 3, ... start, lap fractions. official F1 lines
     pub f1_sector_lines: Vec<f64>,
     pub f1_lap_length_m: Option<f64>,
+    // the lap in named segments for the comparison's top bar (VRS style: T1-2, Kemmel ...).
+    // empty: the comparison uses the key sectors
+    #[serde(default)]
+    pub segments: Vec<SegmentLine>,
+}
+
+// one segment: its name and where it starts, a lap fraction. it ends where the next one starts,
+// the last one at the line. the first starts at 0
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SegmentLine {
+    pub name: String,
+    pub start: f64,
 }
 
 #[derive(Debug, Deserialize)]

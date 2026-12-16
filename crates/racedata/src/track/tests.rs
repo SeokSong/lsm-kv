@@ -81,3 +81,37 @@ fn every_track_with_an_openf1_circuit_has_a_plausible_lap_length() {
         }
     }
 }
+
+#[test]
+fn segments_start_at_0_and_increase_inside_the_lap() {
+    for track in tracks() {
+        let Some(first) = track.segments.first() else {
+            continue;
+        };
+        assert_eq!(first.start, 0.0, "{}", track.name);
+        for pair in track.segments.windows(2) {
+            assert!(
+                pair[1].start > pair[0].start && pair[1].start < 1.0,
+                "{}: {} then {}",
+                track.name,
+                pair[0].name,
+                pair[1].name
+            );
+        }
+        let mut names: Vec<&str> = track.segments.iter().map(|s| s.name.as_str()).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(
+            names.len(),
+            track.segments.len(),
+            "{}: a name twice",
+            track.name
+        );
+    }
+}
+
+#[test]
+fn spa_has_segments_and_the_red_bull_ring_not_yet() {
+    assert_eq!(by_iracing_id(523).unwrap().segments.len(), 12);
+    assert!(by_iracing_id(403).unwrap().segments.is_empty());
+}
