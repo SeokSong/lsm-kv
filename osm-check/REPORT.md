@@ -1,16 +1,38 @@
-Status: incomplete (no data fetched: the sandbox network policy blocks all four OSM hosts)
+Status: complete
 
 ## Summary
-- Nothing could be downloaded. No findings yet for either circuit.
-- Cause: the cloud sandbox's proxy refuses overpass-api.de, overpass.private.coffee, maps.mail.ru and api.openstreetmap.org (HTTP 403).
-- This is a permissions problem, not busy servers. Later runs will fail the same way unless the environment's network policy allows these hosts.
-- Next: allow those hosts in the environment's network settings (or run the check from a machine with open internet).
+- OSM has the racing line (centerline) of both circuits, drawn as many short `highway=raceway` pieces. Neither has track edges.
+- Spa-Francorchamps: CENTERLINE ONLY. Red Bull Ring: CENTERLINE ONLY.
+- No `width` tags on the circuit, no edge lines, no `area:highway` polygons, and no mapped curbs at either circuit.
+- Next step: draw the centerline and offset it left and right by an assumed width (about 12 to 15 m is a guess, not from OSM). Real edges would need another data source.
+
+Data: OSM API, fetched 2026-12-17 02:21 UTC (the Overpass servers failed, so the whole box was downloaded). Raw files are in `raw/`. Lengths use the haversine formula (distance over the Earth's surface). Method note: I did not trace the exact lap order. Lap lengths below are estimates from the pieces that touch each other.
 
 ## Spa-Francorchamps
-Not checked: no data (hosts blocked).
+- Raceway ways: 35 `highway=raceway`. 33 `sport=motor` pieces touch each other and total about 9152 m. That group includes the pit lane (719 m), a "Support Pit Lane" (1201 m), the "Moto layout" variant (236 m) and short alternates.
+- Main lap estimate: 9152 - 1201 - 719 - 236 = about 6996 m. Expected is about 7004 m, so this is consistent. It is not confirmed to be one clean loop. Named pieces include La Source, Eau Rouge, Raidillon, Kemmel, Les Combes, Malmedy, Bruxelles, Speaker's Corner, Fagnes, Blanchimont, Double Gauche, Courbe Paul Frère, Campus, Chicane.
+- Other tracks: a kart track (closed loop, 1088 m, `sport=karting`) and its pit lane (147 m).
+- One node is tagged `raceway=start-finish`.
+- Edges: no `area:highway`, no `width` on any raceway way, no `kerb`, `barrier=kerb` or `leisure=track`. (One unrelated `width=1` tag exists elsewhere in the box.)
+- Curbs: none mapped.
+- Other nearby: 73 `barrier=wall`, 127 `barrier=fence`, 5 `guard_rail` ways. These are trackside barriers, not the track edge, but might be useful to place the runoff area.
+- Verdict: CENTERLINE ONLY.
+- Tags on the raceway ways: `highway=raceway` 35, `oneway=yes` 33, `sport=motor` 34, `sport=karting` 3 (incl. the kart ways), `surface=asphalt` 30, `operator=Circuit de Spa-Francorchamps` 29, `owner=Région wallonne` 29, `old_ref` (N605 16, N62 5, N640 7, N62b 1), `name` on about 20 pieces.
+- To use: take the centerline, join the pieces in order, offset both sides by an assumed width.
 
 ## Red Bull Ring
-Not checked: no data (hosts blocked).
+- Raceway ways: 36 `highway=raceway`. The biggest connected group (18 ways) is 5973 m. It includes the pit lane "Boxenstraße" (999 m), a "Moto GP chicane" (285 m) and a "MotoGP Long Lap Penalty" way (232 m). Removing those gives about 4457 m, a bit above the expected 4318 m, so some alternate pieces are probably still in it. The main lap is not cleanly separated: not checked in more detail.
+- Named pieces: Schlossgold, Rauch, Niki Lauda Kurve, Würth Kurve, Rindt, Red Bull Mobile, Remus.
+- Other tracks: older Südschleife pieces (about 1.6 km, `source=geoimage`), a disused Österreichring west loop (1467 m, `disused:highway=raceway`), motocross loops (`sport=motocross`), a 4WD test track.
+- There is one multipolygon relation `highway=raceway` + `area=yes` (id 8062336), and one closed way `area=yes` (motocross). I did not check what these cover. They are not `area:highway` polygons and are probably not the main track surface.
+- Edges: no `width`, no `area:highway`, no `kerb` or `barrier=kerb` ways. The only `kerb=no` tags are on two pedestrian crossings.
+- Curbs: none mapped.
+- Other nearby: `barrier=tyres` 27, `barrier=wall` 53.
+- Verdict: CENTERLINE ONLY.
+- Tags on the raceway ways: `highway=raceway` 36, `sport=motor` 39, `oneway=yes` 23, `source=geoimage` 30, `surface=asphalt` 15, `name` on about 12.
+- To use: same as Spa. The ordering of the pieces needs care because of pit lane and alternates.
 
 ## Attempts
-Run 1 (2026-12-17 ~02:00 UTC): all 4 sources failed with proxy 403. See attempts.md.
+- Run 1 (about 02:00 UTC 2026-12-17): all four hosts blocked by the sandbox proxy (HTTP 403). No data.
+- Runs 2 (not recorded on this branch) and 3: see attempts.md. Run 3 (02:21 UTC): overpass-api.de unreachable, overpass.private.coffee returned an error page, maps.mail.ru only probed (504). api.openstreetmap.org worked for both circuits.
+- The earlier Dec 16 failures were Overpass overload, per the task description; this was not re-verified.
