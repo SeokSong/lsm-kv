@@ -36,3 +36,21 @@ Data: OSM API, fetched 2026-12-17 02:21 UTC (the Overpass servers failed, so the
 - Run 1 (about 02:00 UTC 2026-12-17): all four hosts blocked by the sandbox proxy (HTTP 403). No data.
 - Runs 2 (not recorded on this branch) and 3: see attempts.md. Run 3 (02:21 UTC): overpass-api.de unreachable, overpass.private.coffee returned an error page, maps.mail.ru only probed (504). api.openstreetmap.org worked for both circuits.
 - The earlier Dec 16 failures were Overpass overload, per the task description; this was not re-verified.
+
+## Prototype: TUM widths on the OSM centerline (2026-12-17)
+Files: `prototype/align.py` (code), `prototype/*-edges.geojson` (left edge, right edge, centerline in lat/lon), `prototype/*-preview.svg`. Source data: `raw/tum-*.csv` (TUMFTM racetrack-database, LGPL-3.0), `raw/bacinger-*.geojson` (MIT).
+
+Method: the TUM file is a centerline in local metres plus width left and right. I fitted it (rotation and shift, no scaling) to the OSM motor raceway ways, ignoring the worst 15% of points (pit lane, alternates). Then I moved each point sideways by its left and right width.
+
+| | Spa | Red Bull Ring |
+|---|---|---|
+| Distance from TUM centerline to OSM centerline: median | 0.9 m | 1.0 m |
+| 90th percentile | 2.4 m | 2.9 m |
+| Worst point | 5.8 m | 5.2 m |
+| Share of points within 3 m | 98% | 91% |
+| Total width min / mean / max | 7.9 / 9.8 / 16.4 m | 10.2 / 11.0 / 13.7 m |
+
+- Result: TUM fits OSM well at both circuits, so edges for the whole lap can be built. Verdict with TUM: EDGES (generated), accuracy about 1 to 3 m on position.
+- bacinger/f1-circuits (GeoJSON line, about 150 and 80 points): it lies within a median of 1.2 m (Spa) and 2.3 m (Red Bull Ring) of the aligned TUM centerline. It is a centerline only, with no widths, so it adds nothing for edges. Use it only as a cross-check.
+- Not checked: the widths themselves against reality. Satellite imagery could not be fetched here because the sandbox proxy blocks the imagery hosts (Esri, Google, EOX, swisstopo: HTTP 403). The only outside figure is MotoGP's 12 m for the Red Bull Ring, close to TUM's 11.0 m mean.
+- Caveat: TUM's centerline is smoothed and its width source and date are not stated in the README I read.
