@@ -22,7 +22,7 @@ If none: it waits. Examples that wait for now: group commit, `Mutex` vs `RwLock`
 | 0 | The store | WAL, memtables, flush, SSTables, manifest, recovery, merge iterator, bulk load | Done (Nov 16) |
 | 1 | First demo | My W13 lap at Spa against Verstappen's 2023 lap on the v1 comparison screen (PRODUCT.md): map with both cars, delta, speed, throttle, brake, gear, RPM, steering, inputs widget, shared cursor, sector times | Done Dec 16 (PRs #34-#35): every item on screen in the app |
 | 2 | Sharing | A friend exports a session, I import it, we compare | |
-| 3 | Store depth | Leveled compaction + its thread, `kill -9` crash tests, property tests | |
+| 3 | Store depth | Leveled compaction + its thread, `kill -9` crash tests, property tests | Compaction done Dec 27 (PR 4c). Its thread (4d), crash and property tests to do |
 | 4 | Ship to friends | Windows build + CI, installer, `.ibt` folder picker, session list | |
 | 5 | Later | Live collection (iRacing SDK), consent-based sharing of faster drivers' laps, a sync server if needed | |
 
@@ -42,7 +42,7 @@ If none: it waits. Examples that wait for now: group commit, `Mutex` vs `RwLock`
 - Delete a session: done Dec 16 ([DELETE.md](DELETE.md))
 - Export a session (milestone 2)
 - Windows support (`seek_read`, no directory fsync, Windows CI). Before compaction's thread (milestone 3-4)
-- Compaction core (4c), then its thread (4d)
+- Compaction core (4c): done Dec 27. Then its thread (4d)
 - Crash tests, property tests, cross-segment seq check at open
 - Installer, folder picker, session list
 

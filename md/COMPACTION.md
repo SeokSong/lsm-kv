@@ -1,6 +1,6 @@
 # Compaction
 
-**Status:** Designed (Nov 16). Merge iterator done (PR 4b, [MERGE.md](MERGE.md)). PRs: 4c compaction core (levels, merge, output splitting, called by hand in tests), 4d compaction thread, 4e bulk load.
+**Status:** Built Dec 27. PR 4c-1: levels L0-L6, manifest version 2, get by level. PR 4c-2: `compact_once` / `compact_now` (picking, trivial move, merge, output split by session and size, tombstone rule, crash-safe swap). Merge iterator PR 4b ([MERGE.md](MERGE.md)), bulk load PR 4e. Still to come: PR 4d, compaction on its own thread (today it runs when called).
 
 ## Purpose
 
@@ -69,8 +69,9 @@
 
 <!-- When is it safe to drop a tombstone, and why? -->
 
-- Dropped only when compacting into the bottom level that holds its key range: no older value can sit below it
+- Dropped when no file in a deeper level than the output level holds its key in its key range (LevelDB's rule): no older value can sit below it. Compacting into L6 always drops them
 - Anywhere else it stays, or an older value in a lower level would come back
+- A trivial move keeps every tombstone: the file isn't read. Fine here: whole sessions are deleted by dropping files ([DELETE.md](DELETE.md)), not with tombstones
 
 ## Swapping in the result
 
@@ -83,6 +84,9 @@
 
 - Crash before step 2: the outputs aren't listed, open deletes them, the inputs are still live
 - Crash after step 2: the inputs aren't listed anymore, open deletes them
+- A trivial move is steps 2 and 3 only: the same files, a new level in the manifest, nothing written or deleted
+- Right before step 2, under the manifest lock: every input still listed (a `drop_ranges` may have run while the outputs were written) and nothing new in the output level overlapping the outputs. Otherwise the outputs are deleted and it picks again, at most 3 times
+- A failed output write deletes what it wrote and returns the error, the store is as it was and keeps working. A failed manifest save marks the store failed, same as a flush
 - Manifest format version 2: each SSTable gets a level. Version 1 files load as everything in L0
 - Locks and threads: [CONCURRENCY.md](CONCURRENCY.md), own compaction thread, never takes the WAL lock, nobody waits for it
 
@@ -117,22 +121,38 @@
 
 ## Interface
 
-- To be decided in PR 4c. Likely `Store::compact_now` for tests, `CompactionConfig` (L0 trigger, level ratio, target file size), `StoreStats` gains the write amplification counters, `Store::ingest(paths)` in 4e
+- `Store::compact_once() -> Result<Option<CompactionInfo>, StoreError>`: one compaction, `None` when no level needs one. 4d's thread will call this
+- `Store::compact_now() -> Result<Vec<CompactionInfo>, StoreError>`: compacts until no level needs it
+- `CompactionInfo { from_level, to_level, trivial_move, input_files, output_files, bytes_read, bytes_written, tombstones_dropped }`
+- `Store::level_counts() -> Vec<usize>`: files per level, L0 first
+- `StoreStats` gains `compactions`, `trivial_moves`, `compaction_bytes_read`, `compaction_bytes_written`
+- `CompactionConfig { l0_trigger: 4, level1_bytes: 320 MiB, level_ratio: 10 }`, the `[compaction]` section of the config ([CONFIG.md](CONFIG.md)). Output files use `sstable.target_file_bytes` and `sstable.split_prefix_len` like bulk load
+
+## Picking, as built
+
+- Score per level: L0 its file count / `l0_trigger`, L1-L5 their bytes / their target. The highest score wins, L0 at 1.0 or more, the others above 1.0. L6 is never compacted
+- L0: every L0 file older than the oldest frozen memtable still waiting (rule 13), all of them, plus every L1 file inside their key span
+- L1-L5: one file, the next one after the level's cursor (wraps around, LevelDB's compact pointer), plus every file of the next level inside its key span
+- The whole span, not each source file's own range: merged outputs cover the span, so a file in a gap between two sources has to come along
+- Trivial move: nothing in the next level inside the span, and the sources don't overlap each other
 
 ## Tests
 
-- Planned
-    - Merge: newest seq wins, tombstones hide older values, dropped only at the bottom level
-    - Output splitting at namespace and session boundaries
-    - Delete session still works after a compaction (each session's files dropped whole, no `Straddles`)
-    - Trivial move when nothing overlaps
-    - Rule 13: a retried older memtable flushed after a newer one was compacted still reads the newest value
-    - Crash before / after the manifest save, nothing lost, no garbage
-    - Gets during compaction read the old files until the swap, the new ones after
+`crates/lsm-kv/src/store/compaction/tests.rs`, 29 tests (plus 22 level tests from 4c-1 in the manifest, store and ingest tests):
+
+- When: a new store, L0 under the trigger, a level within its target, the bottom level: nothing to do
+- L0 -> L1: merge keeps the newest version and its seq, apart files move without a rewrite, L1 files in the way (and in a gap between the sources) are merged too
+- Outputs split at namespace + session and at the target size, L1 still valid on reopen
+- Tombstones: dropped with nothing below, kept while a deeper file may hold the key, the tombstone and the value it hid both go
+- Size targets: a level over its target moves a file down, files take turns, `compact_now` leaves every level within its target with the newest values, stats
+- Rule 13: L0 files newer than a waiting memtable stay in L0, the newest value wins once it flushes
+- Crash after writing the outputs (nothing changes), after the manifest save (kept), before deleting the inputs (nothing lost), a failed output write, a failed store
+- Delete session after compaction, ingest beside compacted files, a drop during a compaction wins
+- Checked by breaking the code: rule 13 off, tombstones always dropped, no re-check before the swap, no session split, each source's own range instead of the span, no cursor, trivial move when sources overlap, level targets that don't grow: each makes a test fail
 
 ## Open questions
 
-- Whole-session delete without tombstones: done before compaction (PR #31, [DELETE.md](DELETE.md)). With levels, `drop_ranges` must look at every level
+- Whole-session delete without tombstones: done before compaction (PR #31, [DELETE.md](DELETE.md)). With levels, `drop_ranges` looks at every level (PR 4c-1)
 - L0 stall threshold: only if benchmarks show L0 piling up
 - Sim data namespaces and how their session ids are made (reach goal, DESIGN.md)
 
