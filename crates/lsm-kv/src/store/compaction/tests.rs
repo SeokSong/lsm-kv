@@ -55,6 +55,7 @@ fn l0_only() -> CompactionConfig {
         l0_trigger: 4,
         level1_bytes: u64::MAX / 1024,
         level_ratio: 10,
+        ..CompactionConfig::default()
     }
 }
 
@@ -64,6 +65,7 @@ fn sizes_only() -> CompactionConfig {
         l0_trigger: 1000,
         level1_bytes: 1,
         level_ratio: 2,
+        ..CompactionConfig::default()
     }
 }
 
@@ -573,6 +575,7 @@ fn compact_now_leaves_every_level_within_its_target() {
         l0_trigger: 2,
         level1_bytes: 2_000,
         level_ratio: 2,
+        ..CompactionConfig::default()
     };
     let mut config: Config = config(compaction.clone());
     config.sstable.target_file_bytes = 1_000;
@@ -860,4 +863,229 @@ fn a_drop_during_a_compaction_wins_and_the_compaction_picks_again() {
     assert_missing(&store, &one);
     assert_values(&store, &two, &[1]);
     assert_eq!(sst_files_on_disk(dir.path()), store.sstable_count());
+}
+
+// ---- the compaction thread (4d) ----
+
+// no flush thread, flush() still makes one L0 file per call, plus a real compaction thread
+// that wakes on every flush. close stops it like any store
+fn open_with_compaction_thread(dir: &Path, config: Config) -> Store {
+    let store: Store = open(dir, config);
+    let inner: Arc<Inner> = store.inner.clone();
+    let handle = thread::Builder::new()
+        .name("lsm-compaction".to_string())
+        .spawn(move || inner.compaction_loop())
+        .unwrap();
+    *store.compaction_thread.lock().unwrap() = Some(handle);
+    store
+}
+
+// polls until done() or fails after 10 s. only a hang decides the outcome
+fn wait_until(what: &str, done: impl Fn() -> bool) {
+    let started: Instant = Instant::now();
+    while !done() {
+        assert!(started.elapsed() < Duration::from_secs(10), "{what}");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn wait_until_paused(store: &Store) {
+    wait_until("compaction never paused", || {
+        store.inner.hooks.compaction_paused.load(Ordering::SeqCst)
+    });
+}
+
+fn set_paused(store: &Store, paused: bool) {
+    store
+        .inner
+        .hooks
+        .pause_compaction
+        .store(paused, Ordering::SeqCst);
+}
+
+// retries right away, so the tests don't wait out a backoff
+fn fast_retries() -> CompactionConfig {
+    CompactionConfig {
+        retry_backoff_ms: 1,
+        ..l0_only()
+    }
+}
+
+#[test]
+fn the_thread_compacts_once_level_0_is_full() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Store = open_with_compaction_thread(dir.path(), config(l0_only()));
+
+    let keys: Vec<Vec<u8>> = four_overlapping_l0_files(&store);
+    // counted after the levels changed, so they're done by then
+    wait_until("level 0 never compacted", || store.stats().compactions == 1);
+
+    assert_eq!(store.level_counts()[0], 0);
+    assert_eq!(store.level_counts()[1], 1);
+    assert_values(&store, &keys, &[3]);
+    // the inputs are deleted right after the swap the counts above saw
+    wait_until("inputs never deleted", || {
+        sst_files_on_disk(dir.path()) == store.sstable_count()
+    });
+}
+
+#[test]
+fn open_starts_the_thread_and_it_compacts_what_was_left() {
+    // a store closed with a full L0 compacts right after the next open
+    let dir: TempDir = TempDir::new().unwrap();
+    let keys: Vec<Vec<u8>> = {
+        let store: Store = open(dir.path(), config(l0_only()));
+        four_overlapping_l0_files(&store)
+    };
+
+    let store: Store = Store::open(dir.path(), config(l0_only())).unwrap();
+    wait_until("level 0 never compacted", || store.level_counts()[0] == 0);
+
+    assert_values(&store, &keys, &[3]);
+    store.close().unwrap();
+}
+
+#[test]
+fn with_auto_off_only_compact_once_compacts() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let compaction: CompactionConfig = CompactionConfig {
+        auto: false,
+        ..l0_only()
+    };
+    let keys: Vec<Vec<u8>> = {
+        let store: Store = open(dir.path(), config(compaction.clone()));
+        four_overlapping_l0_files(&store)
+    };
+
+    // a real open: flush thread yes, compaction thread no
+    let store: Store = Store::open(dir.path(), config(compaction)).unwrap();
+    assert!(store.compaction_thread.lock().unwrap().is_none());
+    assert_eq!(store.level_counts()[0], 4);
+
+    assert!(store.compact_once().unwrap().is_some());
+    assert_eq!(store.level_counts()[0], 0);
+    assert_values(&store, &keys, &[3]);
+}
+
+#[test]
+fn a_failed_background_compaction_is_tried_again() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Store = open_with_compaction_thread(dir.path(), config(fast_retries()));
+    store
+        .inner
+        .hooks
+        .fail_compactions
+        .store(1, Ordering::SeqCst);
+
+    let keys: Vec<Vec<u8>> = four_overlapping_l0_files(&store);
+    wait_until("never compacted", || store.stats().compactions == 1);
+
+    let stats: StoreStats = store.stats();
+    assert_eq!(stats.failed_compaction_attempts, 1);
+    assert!(!store.inner.state.lock().unwrap().failed);
+    assert_values(&store, &keys, &[3]);
+    // the failed try left nothing behind, and the good one deletes its inputs right after the
+    // swap the count above saw
+    wait_until("files left behind", || {
+        sst_files_on_disk(dir.path()) == store.sstable_count()
+    });
+}
+
+#[test]
+fn after_max_attempts_the_thread_waits_for_the_next_flush() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Store = open_with_compaction_thread(dir.path(), config(fast_retries()));
+    store
+        .inner
+        .hooks
+        .fail_compactions
+        .store(1_000, Ordering::SeqCst);
+
+    let keys: Vec<Vec<u8>> = four_overlapping_l0_files(&store);
+    wait_until("never failed 3 times", || {
+        store.stats().failed_compaction_attempts == 3
+    });
+    // paused: no 4th try however long it waits. this can only pass wrongly, never fail wrongly
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(store.stats().failed_compaction_attempts, 3);
+    assert_eq!(store.level_counts()[0], 4);
+    // writes and reads kept working the whole time
+    assert_values(&store, &keys, &[3]);
+
+    // the disk is fine again, the next flush resumes it
+    store
+        .inner
+        .hooks
+        .fail_compactions
+        .store(0, Ordering::SeqCst);
+    put_all(&store, &keys, &[4]);
+    flush(&store);
+    wait_until("never resumed", || store.stats().compactions == 1);
+
+    assert_eq!(store.level_counts()[0], 0);
+    assert_values(&store, &keys, &[4]);
+}
+
+#[test]
+fn close_lets_the_running_compaction_finish() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Arc<Store> = Arc::new(open_with_compaction_thread(dir.path(), config(l0_only())));
+    set_paused(&store, true);
+    let keys: Vec<Vec<u8>> = four_overlapping_l0_files(&store);
+    wait_until_paused(&store);
+
+    let closing: Arc<Store> = store.clone();
+    let close = thread::spawn(move || closing.close());
+    thread::sleep(Duration::from_millis(50));
+    assert!(!close.is_finished(), "close didn't wait for the compaction");
+    set_paused(&store, false);
+    close.join().unwrap().unwrap();
+    drop(store);
+
+    let store: Store = open(dir.path(), config(l0_only()));
+    assert_eq!(store.level_counts()[0], 0);
+    assert_values(&store, &keys, &[3]);
+    assert_eq!(sst_files_on_disk(dir.path()), store.sstable_count());
+}
+
+#[test]
+fn close_stops_an_idle_thread() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Arc<Store> = Arc::new(open_with_compaction_thread(dir.path(), config(l0_only())));
+
+    let closing: Arc<Store> = store.clone();
+    let close = thread::spawn(move || closing.close());
+    wait_until("close hung on the compaction thread", || {
+        close.is_finished()
+    });
+    close.join().unwrap().unwrap();
+}
+
+#[test]
+fn puts_and_flushes_never_wait_for_the_compaction_thread() {
+    // rule 12: a compaction stuck mid-way holds no lock a put or a flush needs
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Arc<Store> = Arc::new(open_with_compaction_thread(dir.path(), config(l0_only())));
+    set_paused(&store, true);
+    let keys: Vec<Vec<u8>> = four_overlapping_l0_files(&store);
+    wait_until_paused(&store);
+
+    let writing: Arc<Store> = store.clone();
+    let writes_keys: Vec<Vec<u8>> = keys.clone();
+    let writes = thread::spawn(move || {
+        for value in 10..13u8 {
+            put_all(&writing, &writes_keys, &[value]);
+            flush(&writing);
+        }
+    });
+    wait_until("puts and flushes waited for the compaction", || {
+        writes.is_finished()
+    });
+    writes.join().unwrap();
+    assert_values(&store, &keys, &[12]);
+
+    set_paused(&store, false);
+    wait_until("never compacted", || store.stats().compactions >= 1);
+    store.close().unwrap();
+    assert_values(&store, &keys, &[12]);
 }

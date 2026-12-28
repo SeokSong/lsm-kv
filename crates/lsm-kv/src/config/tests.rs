@@ -21,6 +21,9 @@ fn default_values() {
     assert_eq!(config.compaction.l0_trigger, 4);
     assert_eq!(config.compaction.level1_bytes, 320 * 1024 * 1024);
     assert_eq!(config.compaction.level_ratio, 10);
+    assert!(config.compaction.auto);
+    assert_eq!(config.compaction.max_attempts, 3);
+    assert_eq!(config.compaction.retry_backoff_ms, 100);
 }
 
 #[test]
@@ -188,4 +191,26 @@ fn level_ratio_below_2_is_rejected() {
             ..
         })
     ));
+}
+
+#[test]
+fn zero_compaction_attempts_is_rejected() {
+    let result = Config::from_toml_str("[compaction]\nmax_attempts = 0\n");
+
+    assert!(matches!(
+        result,
+        Err(ConfigError::Invalid {
+            field: "compaction.max_attempts",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn compaction_thread_can_be_turned_off() {
+    let config: Config = Config::from_toml_str("[compaction]\nauto = false\n").unwrap();
+
+    assert!(!config.compaction.auto);
+    // the rest keeps its defaults
+    assert_eq!(config.compaction.l0_trigger, 4);
 }

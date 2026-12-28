@@ -54,7 +54,7 @@
 ## What this means for lsm-kv
 
 - It's an embedded database in a desktop app, like RocksDB inside other apps. Matches the design (single node, Cassandra rejected in DESIGN.md)
-- Has to run on Windows: two fixes (positional reads with `seek_read`, no directory fsync), plus a Windows CI job. Small PR, before compaction (4d) adds more file deletes
+- Has to run on Windows: two fixes (positional reads with `seek_read`, no directory fsync), plus a Windows CI job. Small PR. Compaction's thread (4d, Dec 28) deletes files in the background too, so it needs the same check
 - Importing a friend's session is bulk load (PR 4e). Session-split SSTables (compaction design) make exporting one session cheap
 - Untrusted input: imported files come from other people's PCs. Validate everything on import (the merge and manifest checks are the habit to follow)
 

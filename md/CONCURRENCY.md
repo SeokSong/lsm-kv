@@ -1,6 +1,6 @@
 # Concurrency
 
-**Status:** Built in PR 3b (Nov 13). Every rule below is in `crates/lsm-kv/src/store.rs` and tested, including a check that breaking rule 3 makes the deadlock test fail. The compaction thread is designed (Nov 16), built in PR 4d, see [The compaction thread (planned)](#the-compaction-thread-planned).
+**Status:** Built in PR 3b (Nov 13). Every rule below is in `crates/lsm-kv/src/store.rs` and tested, including a check that breaking rule 3 makes the deadlock test fail. The compaction thread was designed Nov 16 and built in PR 4d (Dec 28), see [Compaction](#compaction).
 
 Diagram: [diagrams/threads-and-locks.drawio](diagrams/threads-and-locks.drawio), two pages: a plain-language overview for non-technical readers, and the technical version of this file.
 
@@ -135,13 +135,13 @@ Every change to the Store's threading must follow these. A review that breaks on
  flush thread ───────────────────────────────►  │    live files, levels,         │  (a few ms of fsyncs)
    list new SSTable, drop old WAL segment       │    next file number, last seq  │
                                                 │                                │
- compaction thread (planned) ────────────────►  │                                │
+ compaction thread ──────────────────────────►  │                                │
    add outputs, remove inputs                   └───────────────┬────────────────┘
                                                                 │
    put / delete / get ───────────────────────►  ┌───────────────▼────────────────┐
  flush thread ───────────────────────────────►  │ 3. State lock + Condvar        │  memory only, short:
    take frozen memtable, install SSTable        │    active memtable,            │  insert, lookup,
- compaction thread (planned) ────────────────►  │    frozen queue,               │  swap lists,
+ compaction thread ──────────────────────────►  │    frozen queue,               │  swap lists,
    pick inputs, swap the SSTable lists          │    SSTables by level           │  never file I/O
                                                 └────────────────────────────────┘
 
@@ -150,12 +150,12 @@ Every change to the Store's threading must follow these. A review that breaks on
  waits (all on the one Condvar, which releases State while asleep):
    put               waits for a free frozen slot       woken by the flush thread
    flush thread      waits for a frozen memtable        woken by a put that swapped
-   compaction thread waits for "L0 or a level too big"  woken by the flush thread, and by itself
+   compaction thread waits for "L0 or a level too big"  woken by the flush thread, and by close
 ```
 
 ## Compaction
 
-Built Dec 27 (PR 4c): `compact_once` / `compact_now`, run by whoever calls them. Its own thread comes in PR 4d. Compaction itself (levels, merge, output splitting) is in [COMPACTION.md](COMPACTION.md).
+Built Dec 27 (PR 4c): `compact_once` / `compact_now`. Its own thread came in PR 4d (Dec 28), started by `open` when `compaction.auto` is on (the default). Compaction itself (levels, merge, output splitting) is in [COMPACTION.md](COMPACTION.md).
 
 - One compaction at a time: the compaction lock (`Inner::compaction`, it also holds the per-level pick cursor) is held for a whole `compact_once`. Taken before Manifest and State, never with WAL, nothing else takes it
 - Outputs are written with no lock held, so a `drop_ranges` or an ingest can run meanwhile. Both now do their checks while holding Manifest (WAL -> Manifest -> State), and compaction swaps under Manifest too. Right before its save, compaction checks under Manifest that every input is still listed and that nothing new in the output level overlaps its outputs. If not, it deletes its outputs and picks again (at most 3 times): a drop is never undone, an ingest never makes a level overlap
@@ -172,11 +172,20 @@ Built Dec 27 (PR 4c): `compact_once` / `compact_now`, run by whoever calls them.
 | Swap the SSTable lists, `notify_all` | State |
 | Delete the input files | None. A get still reading one holds its `Arc`, and an unlinked open file stays readable on Linux and macOS |
 
-Rules for compaction (11 and 13 hold for `compact_once` today, 12 matters once 4d's thread exists):
+Rules for compaction (they hold for the thread and for `compact_once` called by hand):
 
 11. **The compaction thread never takes the WAL lock.** Same reason as rule 2: a put waiting for queue space holds WAL, so nothing it waits on may need WAL
 12. **Nobody waits for the compaction thread.** Puts and the flush thread never wait on it, so a slow compaction can't stall writes. If an L0 stall (too many L0 files) is added later, it's a wait on State like the queue wait, and gets rules 3, 6, 7
 13. **L0 -> L1 never takes an L0 file newer than the oldest frozen memtable still waiting to flush, and always takes every older L0 file that overlaps it.** Otherwise a retried, older memtable could land in L0 after newer data moved to L1, and a get (L0 before L1) would return the older value
+
+The thread (PR 4d):
+
+- `Store` keeps its `JoinHandle` next to the flush thread's. The thread holds its own `Arc<Inner>`, like the flush thread
+- It sleeps on the one State condvar until a level needs compaction, the same check `pick` makes, under State. The flush thread's `notify_all` after installing an L0 file wakes it, so no new L0 file is missed. Then it runs `compact_once`, and again until no level needs it
+- It takes no lock while it sleeps, and only the compaction lock, Manifest and State while it works, in that order. Never WAL (rule 11)
+- `compact_once` by hand still works: it takes the compaction lock, so it waits for a running background compaction or the thread waits for it
+- A failed compaction changes nothing (outputs deleted, inputs still listed). Tried again after 100 then 200 ms. After `max_attempts` failures in a row it pauses until the next flush, so a full disk doesn't spin. Counted in `StoreStats::failed_compaction_attempts`. A failed manifest save still fails the store, same as for a flush
+- `close` sets closing and wakes it. A compaction already running finishes, then the thread stops, and `close` joins it with no lock held (rule 9)
 
 How long rule 13 can hold compaction back:
 
@@ -215,6 +224,9 @@ In `crates/lsm-kv/src/store/tests.rs`. Everything that could hang runs under `wi
 | `out_of_order_flush_still_reads_the_newest_value` | A retried memtable flushes after a newer one, gets still return the newest value (seq order, not file order) |
 | `many_threads_put_and_get_at_once` | 4 writers + 2 readers with constant swaps, stalls, and flushes, every key right after and after reopen |
 | `dropping_the_last_arc_stops_the_flush_thread` | Drop runs close, no hang |
+| `puts_and_flushes_never_wait_for_the_compaction_thread` | Rule 12: with a compaction stuck before its swap, puts and flushes still go through |
+| `close_lets_the_running_compaction_finish` / `close_stops_an_idle_thread` | close waits for the compaction it's in, an idle thread stops right away |
+| `after_max_attempts_the_thread_waits_for_the_next_flush` | No 4th try while paused, the next flush resumes it |
 
 - Test hooks (`cfg(test)` only): pause the flush thread before it writes an SSTable, make the next N SSTable writes fail, `retry_now` makes every waiting retry due at once
 - Never make a test's outcome depend on a timer racing real work. `out_of_order_flush_still_reads_the_newest_value` assumed the next memtable would swap out within a 300 ms retry backoff, and failed once on a CI runner (Nov 16). Now the backoff is 10 minutes and the test releases the retry with `retry_now` after the newer memtable flushed. Timeouts as a deadlock guard (`within`) are fine: they only decide pass or fail when something hangs

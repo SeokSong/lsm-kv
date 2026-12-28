@@ -1,6 +1,6 @@
 # Store
 
-**Status:** PR 3a + 3b done: WAL segments, manifest, background flush to SSTables with retries and backpressure, get across every layer, crash recovery at each flush step, shareable across threads (`Arc<Store>`), close, scan. Levels L0-L6 and leveled compaction (PR 4c, Dec 27): 291 lsm-kv tests.
+**Status:** PR 3a + 3b done: WAL segments, manifest, background flush to SSTables with retries and backpressure, get across every layer, crash recovery at each flush step, shareable across threads (`Arc<Store>`), close, scan. Levels L0-L6 and leveled compaction (PR 4c, Dec 27), on its own thread (PR 4d, Dec 28): 302 lsm-kv tests.
 
 ## Purpose
 
@@ -111,8 +111,8 @@ Newest first, the first `Found` or `Deleted` wins:
 - `delete(&self, key: Vec<u8>) -> Result<(), StoreError>`
 - `get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, StoreError>`
 - `scan(&self, start: &[u8], end: &[u8]) -> Result<Vec<KeyValue>, StoreError>`: every live key in `[start, end)`, newest value, sorted. See [SCAN.md](SCAN.md)
-- `close(&self) -> Result<(), StoreError>`: stop writes, finish queued flushes, join the flush thread, return the flush error that failed the store. Safe to call twice. `Drop` calls it too (errors dropped)
-- `stats(&self) -> StoreStats { stalls, stall_time, wal_bytes, flushes, flushed_bytes, failed_flush_attempts, ingests, compactions, trivial_moves, compaction_bytes_read, compaction_bytes_written }`
+- `close(&self) -> Result<(), StoreError>`: stop writes, finish queued flushes and the running compaction, join both threads, return the flush error that failed the store. Safe to call twice. `Drop` calls it too (errors dropped)
+- `stats(&self) -> StoreStats { stalls, stall_time, wal_bytes, flushes, flushed_bytes, failed_flush_attempts, ingests, compactions, trivial_moves, compaction_bytes_read, compaction_bytes_written, failed_compaction_attempts }`
 - `compact_once(&self) -> Result<Option<CompactionInfo>, StoreError>` and `compact_now(&self) -> Result<Vec<CompactionInfo>, StoreError>`: see [COMPACTION.md](COMPACTION.md)
 - `begin_ingest(&self) -> Result<Ingest, StoreError>`, then `Ingest::put(key, value)` and `Ingest::commit() -> IngestInfo`: bulk load, see [BULK_LOAD.md](BULK_LOAD.md)
 - `drop_ranges(&self, ranges: &[(Vec<u8>, Vec<u8>)]) -> Result<DropInfo, StoreError>`: drops every SSTable whose keys all lie inside one range, one manifest save. How a session is deleted, see [DELETE.md](DELETE.md)

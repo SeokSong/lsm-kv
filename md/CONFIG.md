@@ -46,6 +46,9 @@
 | `compaction.l0_trigger` | 4 | L0 -> L1 once L0 has this many files |
 | `compaction.level1_bytes` | 335,544,320 (320 MiB) | L1's size target, 10 full-size files. A level over its target is compacted into the next |
 | `compaction.level_ratio` | 10 | Each level's target is this many times the one above: L2 3.2 GiB, L3 32 GiB, ... At least 2 |
+| `compaction.auto` | true | Compact on a background thread whenever a level needs it. `false`: only `compact_once` / `compact_now` compact (tests, the write-amplification example) |
+| `compaction.max_attempts` | 3 | Failed background compactions in a row before the thread pauses until the next flush. A failed compaction changes nothing. At least 1 |
+| `compaction.retry_backoff_ms` | 100 | Wait before the 2nd try, doubles after each failure: 100, 200 ms |
 
 - Later: fsync policy (every write / group commit / periodic)
 

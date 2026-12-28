@@ -9,7 +9,7 @@ app built on it that compares sim racing laps (iRacing) against real Formula 1 l
 
 The store works the way LevelDB and RocksDB do. Writes go to a write-ahead log and an
 in-memory table. A background thread flushes them to sorted files on disk, and leveled
-compaction keeps reads fast as the files pile up. The store is crash safe at every step,
+compaction, on a second background thread, keeps reads fast as the files pile up. The store is crash safe at every step,
 and every step has a test. The app imports racing telemetry into it and puts two laps side
 by side: time delta, speed, throttle, brake, gear, steering, and both cars on a track map.
 
@@ -36,7 +36,7 @@ scan: k-way merge over every layer, newest version of each key
 | Manifest | The list of live files, with their level, key range and seq range. Rewritten whole and atomically (tmp + rename) |
 | Recovery | Open loads the manifest, deletes orphaned files, and replays the WAL segments |
 | Merge iterator | Heap-based k-way merge of memtables and SSTables. The newest seq wins |
-| Leveled compaction | 7 levels. L0 files may overlap, L1-L6 files never do. Output files split at session boundaries, so most compactions are trivial moves (a manifest edit, no rewrite). A tombstone is dropped once no deeper file can hold its key |
+| Leveled compaction | 7 levels. L0 files may overlap, L1-L6 files never do. Output files split at session boundaries, so most compactions are trivial moves (a manifest edit, no rewrite). A tombstone is dropped once no deeper file can hold its key. Runs on its own thread whenever a level needs it |
 | Bulk load | A finished session is written straight to SSTables and listed at the bottom level in one manifest save. About 25x faster than puts |
 | Delete session | Drops a session's files from the manifest in one save, with no tombstones |
 
@@ -108,7 +108,7 @@ A golden test checks the Rust results match the prototype's to 1e-9.
 
 ## Tests
 
-- 673 Rust tests: 292 for the store, 348 for racedata, 33 for app-core. Also 29 UI tests
+- 683 Rust tests: 302 for the store, 348 for racedata, 33 for app-core. Also 29 UI tests
   (Vitest) and 37 Python tests for the prototype
 - Crash tests at every step of a flush and a compaction, a deadlock test, and golden tests
 - The compaction tests were checked by breaking the code on purpose: each break makes a test fail
@@ -136,7 +136,6 @@ OpenF1 at runtime and is never committed.
 
 ## What's next
 
-- Compaction on its own background thread (today it runs when called)
 - Real track edges on the map, from OpenStreetMap and free aerial imagery
 - `kill -9` crash tests and property tests
 - A Windows build, and sharing sessions with friends by file
