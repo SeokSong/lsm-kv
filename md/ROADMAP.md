@@ -22,7 +22,7 @@ If none: it waits. Examples that wait for now: group commit, `Mutex` vs `RwLock`
 | 0 | The store | WAL, memtables, flush, SSTables, manifest, recovery, merge iterator, bulk load | Done (Nov 16) |
 | 1 | First demo | My W13 lap at Spa against Verstappen's 2023 lap on the v1 comparison screen (PRODUCT.md): map with both cars, delta, speed, throttle, brake, gear, RPM, steering, inputs widget, shared cursor, sector times | Done Dec 16 (PRs #34-#35): every item on screen in the app |
 | 2 | Sharing | A friend exports a session, I import it, we compare | |
-| 3 | Store depth | Leveled compaction + its thread, `kill -9` crash tests, property tests | Compaction done Dec 27 (PR 4c), its thread Dec 28 (PR 4d). Crash and property tests to do |
+| 3 | Store depth | Leveled compaction + its thread, `kill -9` crash tests, property tests | Done Dec 28: compaction Dec 27 (PR 4c), its thread (PR #39), `kill -9` and property tests (PR #40) |
 | 4 | Ship to friends | Windows build + CI, installer, `.ibt` folder picker, session list | |
 | 5 | Later | Live collection (iRacing SDK), consent-based sharing of faster drivers' laps, a sync server if needed | |
 
@@ -43,7 +43,8 @@ If none: it waits. Examples that wait for now: group commit, `Mutex` vs `RwLock`
 - Export a session (milestone 2)
 - Windows support (`seek_read`, no directory fsync, Windows CI). Was planned before compaction's thread, the thread came first (Dec 28). Compaction's file deletes need the same Windows check as flush's
 - Compaction core (4c): done Dec 27. Its thread (4d): done Dec 28
-- Crash tests, property tests, cross-segment seq check at open
+- Crash tests, property tests: done Dec 28 (PR #40). Cross-segment seq check at open: to do
+- Real track edges on the map: done Dec 28 (PR #41, [TRACK_EDGES.md](TRACK_EDGES.md))
 - Installer, folder picker, session list
 
 ## Decisions that shape everything

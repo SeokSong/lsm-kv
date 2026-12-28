@@ -2,7 +2,7 @@
 
 The map draws the real track: its surface between the left and right edge, and the kerbs. The edges come from the [track-edges](https://github.com/SeokSong/track-edges) crate (v0.1.0, a git dependency), which measures them from OpenStreetMap and free aerial imagery with no person in the loop. lsm-kv gives it your laps, an HTTP client and a place to store things. Code: `crates/app-core/src/edges.rs`.
 
-**Status:** in the app since PR #41 (Dec 28, the track-edges crate v0.1.0).
+**Status:** in the app since PR #41 (Dec 28, the track-edges crate v0.1.0). Not run against the live sites yet.
 
 ## When a build runs
 
