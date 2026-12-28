@@ -270,7 +270,7 @@ fn the_f1_meta_is_the_session_and_the_driver() {
 
 #[test]
 fn file_names() {
-    assert_eq!(sim_file_name(1794869519, 2), "sim-1794869519-lap2.json");
+    assert_eq!(sim_file_name(1700000000, 2), "sim-1700000000-lap2.json");
     assert_eq!(f1_file_name(9135, 1, 21), "f1-9135-1-lap21.json");
     assert_eq!(f1_file_name(9135, 16, 3), "f1-9135-16-lap3.json");
 }

@@ -30,7 +30,7 @@ fn session(laps: Vec<LapMeta>) -> SessionMeta {
     SessionMeta {
         version: VERSION,
         source: "iracing".to_string(),
-        session_id: 1_794_869_519,
+        session_id: 1_700_000_000,
         driver_id: 123_456,
         driver_name: "Me: The Driver".to_string(),
         track_id: 523,
@@ -76,7 +76,7 @@ fn the_text_is_plain_toml_like_the_design() {
     let toml: String = text(&session(vec![complete_lap(2)]));
     assert!(toml.contains("version = 1"), "{toml}");
     assert!(toml.contains("source = \"iracing\""), "{toml}");
-    assert!(toml.contains("session_id = 1794869519"), "{toml}");
+    assert!(toml.contains("session_id = 1700000000"), "{toml}");
     assert!(toml.contains("[[laps]]"), "{toml}");
     assert!(toml.contains("lap_time = 124.773"), "{toml}");
 }
@@ -98,7 +98,7 @@ fn the_example_in_import_md_decodes() {
     let example: &str = r#"
 version = 1
 source = "iracing"
-session_id = 1794869519
+session_id = 1700000000
 driver_id = 123456
 driver_name = "..."
 track_id = 523

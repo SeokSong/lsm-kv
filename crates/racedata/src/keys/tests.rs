@@ -10,14 +10,14 @@ fn namespaces() {
 
 #[test]
 fn chunk_key_matches_the_design_example() {
-    // DESIGN.md: the W13 Spa session (started 2026-11-16 22:51:59 UTC = 1794869519),
+    // DESIGN.md: the W13 Spa session (a made-up session id, 1700000000),
     // driver 123456, lap 2, sector 3, chunk 0
-    let key: Vec<u8> = chunk_key(SIM_TELEMETRY, 1_794_869_519, 123_456, 2, 3, 0);
+    let key: Vec<u8> = chunk_key(SIM_TELEMETRY, 1_700_000_000, 123_456, 2, 3, 0);
     assert_eq!(
         key,
         vec![
             0x05, // namespace
-            0x6A, 0xFB, 0x89, 0x0F, // session, big endian
+            0x65, 0x53, 0xF1, 0x00, // session, big endian
             0x00, 0x01, 0xE2, 0x40, // driver
             0x00, 0x02, // lap
             0x03, // sector
@@ -40,8 +40,8 @@ fn position_key_differs_only_in_the_namespace() {
 #[test]
 fn session_key_is_namespace_session_driver() {
     assert_eq!(
-        session_key(1_794_869_519, 123_456),
-        vec![0x07, 0x6A, 0xFB, 0x89, 0x0F, 0x00, 0x01, 0xE2, 0x40]
+        session_key(1_700_000_000, 123_456),
+        vec![0x07, 0x65, 0x53, 0xF1, 0x00, 0x00, 0x01, 0xE2, 0x40]
     );
 }
 

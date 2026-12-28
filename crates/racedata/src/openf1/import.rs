@@ -82,12 +82,61 @@ const TELEMETRY_TYPES: [ColumnType; 9] = [
     ColumnType::U8,  // drs
 ];
 
+// one driver's chunks, cut and encoded as the import does it, with the laps they came from
+pub struct F1Chunks {
+    pub cached: CachedSession,
+    pub track: Track,
+    pub lap_length_m: f64,
+    pub laps: Vec<F1Lap>,
+    // (key, value) in key order: every telemetry chunk (0x01), then every position chunk (0x02)
+    pub chunks: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
 pub fn import_openf1(
     store: &Store,
     root: &Path,
     session: u32,
     driver: u16,
 ) -> Result<F1ImportSummary, F1ImportError> {
+    let F1Chunks {
+        cached,
+        track,
+        lap_length_m: length,
+        laps,
+        chunks: records,
+    } = openf1_chunks(root, session, driver)?;
+
+    // every driver of a session shares 0x03: written again, the bulk load would fail as an overlap
+    let wrote_session: bool = store.get(&f1_session_key(session))?.is_none();
+
+    // in key order: 0x01, 0x02, 0x03 (only if new), 0x04
+    let chunks: usize = records.len();
+    let mut ingest: Ingest = store.begin_ingest()?;
+    for (key, value) in records {
+        ingest.put(key, value)?;
+    }
+    if wrote_session {
+        let meta: F1SessionMeta = F1SessionMeta::new(&cached, &track, length);
+        ingest.put(f1_session_key(session), meta.encode()?)?;
+    }
+    let meta: F1DriverMeta = F1DriverMeta::new(&cached, &laps);
+    ingest.put(f1_driver_key(session, driver), meta.encode()?)?;
+    let done: IngestInfo = ingest.commit()?;
+
+    Ok(F1ImportSummary {
+        session_key: session,
+        driver_number: driver,
+        laps: laps.len(),
+        complete_laps: laps.iter().filter(|lap| lap.complete).count(),
+        chunks,
+        wrote_session,
+        bytes: done.bytes,
+    })
+}
+
+// the cached files cut into sector chunks, nothing written. the import and the write
+// amplification benchmark (examples/write_amp.rs) both start here
+pub fn openf1_chunks(root: &Path, session: u32, driver: u16) -> Result<F1Chunks, F1ImportError> {
     let cached: CachedSession = CachedSession::load(root, session, driver)?;
     // the lines to cut at and the length to scale to come from the track table: no guessing
     let circuit: u32 = cached.session.circuit_key;
@@ -127,31 +176,13 @@ pub fn import_openf1(
         }
     }
 
-    // every driver of a session shares 0x03: written again, the bulk load would fail as an overlap
-    let wrote_session: bool = store.get(&f1_session_key(session))?.is_none();
-
-    // in key order: 0x01, 0x02, 0x03 (only if new), 0x04
-    let chunks: usize = telemetry.len() + position.len();
-    let mut ingest: Ingest = store.begin_ingest()?;
-    for (key, value) in telemetry.into_iter().chain(position) {
-        ingest.put(key, value)?;
-    }
-    if wrote_session {
-        let meta: F1SessionMeta = F1SessionMeta::new(&cached, &track, length);
-        ingest.put(f1_session_key(session), meta.encode()?)?;
-    }
-    let meta: F1DriverMeta = F1DriverMeta::new(&cached, &laps);
-    ingest.put(f1_driver_key(session, driver), meta.encode()?)?;
-    let done: IngestInfo = ingest.commit()?;
-
-    Ok(F1ImportSummary {
-        session_key: session,
-        driver_number: driver,
-        laps: laps.len(),
-        complete_laps: laps.iter().filter(|lap| lap.complete).count(),
-        chunks,
-        wrote_session,
-        bytes: done.bytes,
+    telemetry.extend(position);
+    Ok(F1Chunks {
+        cached,
+        track,
+        lap_length_m: length,
+        laps,
+        chunks: telemetry,
     })
 }
 

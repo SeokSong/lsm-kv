@@ -56,6 +56,21 @@ Target lap 2:04.773 vs Comparison lap 1:46.168 ▾ = +18.605s · segment, m · c
 - Data from app-core's `compare` ([COMPARE.md](COMPARE.md)): the UI converts units only (m/s to km/h, 0..1 to %, rad to degrees)
 - The charts are made once per lap pair and only told the range and the cursor after that. A zoom or a cursor set in code isn't reported back as a mouse move
 
+## Screenshots
+
+| Screen | Picture |
+|---|---|
+| Home | ![Home](images/home.png) |
+| Sessions | ![Sessions of one track and car](images/session.png) |
+| Lap picker | ![The picker with the target picked](images/picker.png) |
+| Comparison driver list | ![F1 drivers already in the store](images/picker-driver.png) |
+| OpenF1 sessions | ![OpenF1 sessions at Spa](images/openf1-sessions.png) |
+| OpenF1 drivers | ![A session's drivers, with Download](images/openf1-drivers.png) |
+| After a download | ![A downloaded driver in the list, "in the database"](images/picker-downloaded.png) |
+| Analysis, full lap | ![The analysis screen on the full lap](images/analysis.png) |
+| Analysis, one sector | ![The analysis screen on sector T8-9](images/analysis-sector.png) |
+| Replay | ![Replay of sector T8-9](images/replay.gif) |
+
 ## OpenF1 downloads
 
 A driver downloads and loads into the store on a thread of its own, so you keep picking your own lap meanwhile:

@@ -1,260 +1,142 @@
-# lsm-kv Design Doc
+# lsm-kv
 
-## 1. Goals and non-goals
-- Goals:
-    - A write is durable when a put returns
-    - A delete is durable when a delete returns
-    - Durable operations are still written to disk even after a crash
-    - Crash recovered within 50ms (idk if this is reasonable)
-    - Write is idempotency
-    - Delete is idempotency
-    - idempotency ensures when we crash we are resume where we left off
+[![CI](https://github.com/SeokSong/lsm-kv/actions/workflows/ci.yml/badge.svg)](https://github.com/SeokSong/lsm-kv/actions/workflows/ci.yml)
 
+A log-structured merge-tree (LSM) key-value store written from scratch in Rust, and a desktop
+app built on it that compares sim racing laps (iRacing) against real Formula 1 laps (OpenF1).
 
+![The analysis screen: a sim lap at Spa against an F1 lap, with the sector deltas, the track map and the speed, throttle, brake and gear traces](md/images/analysis.png)
 
+The store works the way LevelDB and RocksDB do. Writes go to a write-ahead log and an
+in-memory table. A background thread flushes them to sorted files on disk, and leveled
+compaction keeps reads fast as the files pile up. The store is crash safe at every step,
+and every step has a test. The app imports racing telemetry into it and puts two laps side
+by side: time delta, speed, throttle, brake, gear, steering, and both cars on a track map.
 
-- Non-goals (v1):
-    - Physon script to simulate with FastF1 data
-        - put
-        - get
-        - scan
-        - delete 
-    - TCP connection
-        - No live connection, we care about getting all our packets
-    - Multi-threading (V2)
+## Architecture
 
-## 2. API
-- put(key, value) -> Result<()>
-- get(key) -> Result<Option<value>>
-- delete(key) -> Result<()>
-- Key/value types and size limits: 
-    - Key: 16 bytes
-    - Values: 64 KB
-- scan(start, end) -> Resuilt(Iterator(key, value))
+```
+put / delete --> WAL (append + fsync) --> active memtable
+                                              | full
+                                              v
+                              frozen memtable queue --> flush thread --> L0 SSTable
+                                                                            |
+                                                       compaction --> L1 ... L6
 
-## 3. Architecture overview
-    - SSTables 
-        - Sorted String Tables
-    - Memtable
-        - Whenever memtable reaches or gets close to capacity, start a background process job of flush 
-    - Write ahead log 
-        - Append the operation to disk
-        - Confirm write is successful 
-        - remove from log after flsuh and recored in manifest 
-(A simple diagram or a numbered write path and read path.)
+get:  active memtable -> frozen memtables -> L0 (newest first) -> one file per level L1..L6
+scan: k-way merge over every layer, newest version of each key
+```
 
-- Bootstrap actions
-    - Whenever KV is started up, check WAL to ensure we have no prior processed that didnt get processed due to crash 
+| Part | What it does |
+|---|---|
+| WAL | Every write is appended with a CRC-32 and fsynced before it's acknowledged. Replay cuts off a torn tail and reports corruption with its file offset |
+| Memtable | A sorted in-memory map (BTreeMap) of values and tombstones, with sequence numbers |
+| Flush | A background thread writes full memtables to SSTables, with retries and backpressure |
+| SSTable | An immutable sorted file: 16 KiB prefix-compressed blocks, an index, a bloom filter, a footer, and a CRC on every section. Written to a tmp file, fsynced, then renamed |
+| Manifest | The list of live files, with their level, key range and seq range. Rewritten whole and atomically (tmp + rename) |
+| Recovery | Open loads the manifest, deletes orphaned files, and replays the WAL segments |
+| Merge iterator | Heap-based k-way merge of memtables and SSTables. The newest seq wins |
+| Leveled compaction | 7 levels. L0 files may overlap, L1-L6 files never do. Output files split at session boundaries, so most compactions are trivial moves (a manifest edit, no rewrite). A tombstone is dropped once no deeper file can hold its key |
+| Bulk load | A finished session is written straight to SSTables and listed at the bottom level in one manifest save. About 25x faster than puts |
+| Delete session | Drops a session's files from the manifest in one save, with no tombstones |
 
-- Write: 
-    - user uses put(key, value) -> write operation to WAL
-                                fsync
-                                -> write to memtable
-                                <- return success write
-                                -> check memtable threshold against capacity
-                                    -> if threshold >= capacity 
-                                        -> start background Flush job 
-- Flush:
-    - job is started
-        - Freeze memtable 
-        - start a new memtable and WAL segment 
-        - write to SSTable 
-            - if job crashes
-                - Delete any SSTable file the manifest doesnt list
-        - fsync 
-        - update manifest 
-        - if job crashes
-                - Remove old WAL Segment up to which data is flushed
-        - delete old WAL segment 
-    
+Concurrency uses three locks, always taken in the same order, and 13 written rules: no file I/O
+under the state lock, readers never take the WAL lock, nobody waits for compaction, and so on.
+A deadlock test was checked to fail when a rule is broken. See
+[md/CONCURRENCY.md](md/CONCURRENCY.md).
 
+## Design decisions
 
-- Compaction 
-    - Merge SSTables together
-        - Merge 2 storted linked list
-        - Keep newest
-        - drop TOMESTOME after SSTables pick up this TOMBSTONE?
-    
-- Get 
-    - Check the active memtable to see if key exist
-    - Check the memtable being flushed
-    - Check SSTables newest to oldest
-        - Check against bloom filter to see if this exist in SSTables
-    - if not found or TOMBSTONE return OK(None)
+| Decision | Why |
+|---|---|
+| LSM, not a B-tree | Telemetry is write-heavy and append-mostly. An LSM turns random writes into sequential ones |
+| Leveled, not size-tiered compaction | The main query is a scan of one lap. Size-tiered leaves every file overlapping, so that scan would read all of them. The data is small (~13 MB per race), so leveled's extra writes are cheap |
+| Split output files by namespace + session | Keys sort by session, but data arrives in time order. Without the split, every new file overlaps all the old data and compaction rewrites it over and over |
+| get goes by level, not by newest file | A deep file can have a higher max seq than a file above it and still hold an older version of a key. A test reproduces the stale read |
+| Bulk load for finished sessions | They don't need the WAL, the memtable or compaction (RocksDB's `IngestExternalFile` does the same) |
+| Delete by dropping files | Sessions never share a file, so deleting one is a manifest edit, not millions of tombstones |
 
-- Delete
+The full design: [md/DESIGN.md](md/DESIGN.md) and [md/COMPACTION.md](md/COMPACTION.md).
 
-    - write 
-        - put(key, TOMESTONE)
-        -  return Ok()
+## Numbers
 
-- Manifest 
-    - Write
-        - temp write
-        - fsync
-        - rename 
-        - fsync
+Measured with criterion on a Mac. The same benchmarks run on Linux x86 in
+GitHub Actions ([md/BENCHMARKS.md](md/BENCHMARKS.md)).
 
+| Measure | Result |
+|---|---|
+| `put` with fsync | ~3.1 ms (~320 puts/s). fsync is ~99.9 % of it |
+| Group commit, 64 records per fsync | ~20,000 records/s |
+| SSTable get, key present / missing | ~2.1 us / ~0.2 us (the bloom filter makes misses ~9x faster) |
+| Flush a full 32 MiB memtable | ~40-57 ms |
+| Write amplification, Spa 2023 race (17.7 MB) | 2.91 with puts (WAL + flush + compaction), 1.00 with bulk load |
+| Bulk load against puts | ~25x faster |
+| Lap times against iRacing's own | within 0.5 ms |
 
-## 4. Write path
-## 5. Read path
-## 6. Data Model
-- WAL record format:
+## The app
 
-start(c)    = header_len + count × (w₀ + w₁ + … + w_{c−1})   ← only the columns BEFORE c
-sample(c,i) = start(c) + i × w_c
+- Imports iRacing `.ibt` telemetry files (60 Hz): splits laps, times the sectors, and stores
+  each lap as column chunks
+- Downloads real F1 telemetry from [OpenF1](https://openf1.org) (2023 on) on a background thread
+- Lines two laps up on a 1 m distance grid: time delta, speed, throttle, brake, gear, RPM,
+  steering, turn radius, racing line distance, braking points
+- Fits the F1 car's line onto the sim track's map. The two sources use different coordinate
+  systems
+- Tauri 2 + React + TypeScript, with uPlot charts. A track map shows both cars, there's
+  playback, and one cursor runs across every chart
 
-- Key: Big Endian   
-    - namespace: 1 byte
-        - 0x01 telemetry
-            - session_id: 4 bytes 
-            - car_idx: 2 bytes
-            - lap: 2 bytes 
-            - sector: 1 byte
-            - seq: 2 bytes
-        - 0x02 position
-            - session_id: 4 bytes
-            - car_idx: 2 bytes
-            - lap: 2 bytes 
-            - sector: 1 byte
-            - seq: 2 bytes
-        - 0x03 session metadata
-            - session_id: 4 bytes 
-        - 0x04 driver map
-            - session_id: 4 bytes
-            - car_idx 2 bytes
+Replay of one sector: both cars move on the map while the cursor runs across every chart.
 
-- Big Endian Decision
-    - Big Endian naturally sorts 0 to 255; where as little endian scrambles the order. due to this since our seqences are numerically ordered, if we use big endian we can compare the raw bytes with no decoding; however, with little endian we would require a decoding for every comparsion. A comparision is a very popular thing done in "put" and "get". This would get expensive when we could just use big endian and get this decoding for free
+![Replay of the T8-9 sector at Spa](md/images/replay.gif)
 
-Why this key. The goal of our search will really be driver specific. We want to see how much a driver brakes, where they put their car and etc.
-This also gives us flexability as if we want to construct everything from T1 to T2 we can use run multiple of these scans
+| Home | Picking two laps | Getting an F1 driver |
+|---|---|---|
+| ![Home: one row per track and car](md/images/home.png) | ![The lap picker, target and comparison](md/images/picker-downloaded.png) | ![OpenF1 sessions and drivers at Spa](md/images/openf1-drivers.png) |
 
-- Example
-    01 | 00 2C FD DC | 00 05 | 00 0C | 03 | 00 01
-    01 | 00 2C FD DC | 00 05 | 00 0C | 03 | 00 02
-    01 | 00 2C FD DC | 00 05 | 00 0C | 03 | 00 03
-    01 | 00 2C FD DC | 00 05 | 00 0C | 03 | 00 04
-    01 | 00 2C FD DC | 00 05 | 00 0C | 03 | 00 05
-    01 | 00 2C FD DC | 00 05 | 00 0C | 03 | 00 06
+The lap math was prototyped in Python first ([prototype/](prototype/)), then ported to Rust.
+A golden test checks the Rust results match the prototype's to 1e-9.
 
-- Value Format: Little Endian
-    - Live view reads from forwarder directly and store is durable record
-    - SOA
-        - header_lenght u16
-        - version 2 byte
-        - start u64
-        - end u64
-        - count u16
-        - schema_id
+## Layout
 
-- WAL Record Format: Little Endian
-    - type: 1 byte
-    - cells 
-        - keyLen: 1 bytes
-        - valueLen: 4 bytes
-        - key
-        - value
+| Path | What's in it |
+|---|---|
+| [crates/lsm-kv](crates/lsm-kv) | The database. It knows nothing about racing: bytes in, bytes out |
+| [crates/racedata](crates/racedata) | Telemetry formats (`.ibt`, OpenF1), import, keys, lap comparison |
+| [crates/app-core](crates/app-core) | Everything the app asks for, as plain Rust that's tested in Docker |
+| [app/](app) | The desktop app: a Tauri window and the React UI |
+| [md/](md) | One design doc per component |
 
-    - CRC-32: 4 byte
-        - Maybe test standard vs Castagnoli
-        - Cover every byte but the CRC-32 byte
-        - if CRC fails
-            - stop and return corruption error (v1)
-            - WALRecoveryMode (v2)
+## Tests
 
-    - Torn writes
-        - We should be able to tell by the lengths by checking the number of bytes left in the file verse the number o bytes the length tells us to expect. We should see that the written lenght does not match the length so we will cut the WAL off at the end of the last valid record
-    - Fysnc
-        - Policy - V1 fsync every write, group commit and perodic are benchmark variants
-            - write
-            - group commit
-        - when fsync fails 
-            - abort 
-            - return error to caller
-            - stop accepting writes, mark store as failed as WAL is not trustable anymore
-    
-    - TOMBSTONE
-        - cell
-            - key: keyLen
-            - valueLen 
+- 673 Rust tests: 292 for the store, 348 for racedata, 33 for app-core. Also 29 UI tests
+  (Vitest) and 37 Python tests for the prototype
+- Crash tests at every step of a flush and a compaction, a deadlock test, and golden tests
+- The compaction tests were checked by breaking the code on purpose: each break makes a test fail
+- CI runs on Linux and macOS
 
-        - DB's read a flag bit before loading data payload 
-        - Standard cell will have a regular bit; however we will use a DELETED cell 
-        - This allows users to put whatever value without ever accidentally interacting with a tombstone
-        
+## Running it
 
-Key : 01 | 00 2C FD DC | 00 05 | 00 0C | 03 | 00 01
-PUT : | CC CC CC CC | 01 | 0C | D0 07 00 00 | 12 key bytes | 2,000 value bytes | 
-TOMBSTONE: | CC CC CC CC | 02 | 0C | 00 00 00 00 | 12 key bytes |
+The workspace builds and tests in a Linux Docker container:
 
-- Scan
-    - A user should be able to scan across a race
-    - user should be ale to request a key range and we will deliver all the data for start to end 
+```
+./scripts/check.sh                                  # fmt, clippy, every test, benches build
+docker compose run --rm -T dev cargo test -p lsm-kv
+```
 
+The app runs natively (Node 22+ and Rust on the Mac):
 
-CRC
- We will not have a value CRC but a WAL CRC and SSTable CRC. this then assumes WAL and SSTable CRC will cover values as well 
+```
+cd app
+npm install
+npm run tauri dev
+```
 
+More in [md/DEVELOPMENT.md](md/DEVELOPMENT.md) and [md/APP.md](md/APP.md). F1 data comes from
+OpenF1 at runtime and is never committed.
 
-## 7. On-disk formats
-SSTable
-4.17 Hz, p50 of 106 samples per sector, max 242
+## What's next
 
-Block Size: 16kb
-per car, one stream:  53 laps × 3 sectors × ~2 KB  ≈ 320 KB
-× 20 cars                                           ≈ 6.4 MB
-× 2 streams (car + pos)                             ≈ 13 MB per race
-
-
-Index last as we append the newest is closet to the end
-Bloom filter lets start with 6 bits we want a low false positive rate but make this easy to edit
-
-6bits ~ 5-6% error
-
-Footer fields 22 bytes
-- index offset: 4 bytes
-- bloom offset: 4 bytes
-- index_len: 4 bytes
-- bloom_len: 4 byte
-- format: 2 bytes
-- magic_number: 4 bytes 
-
-SSTable size: 32mb
-~2,000 blocks ~2.5races
-
-Manifest: rewrite over old one, this will make crash recovery much easier, but write a bit slower 
-
-key : value, key: value
-
-Blocking
-[block 1 key: value, key: value, key: value][block 2 key: value, key: value]
-
-Indexing
-[block 1 key: value, key: value, key: value_0 -> offset 0 len 4096][block 2 key: value, key: value_1 -> offset 1 len 4100]
-
-Bloom filter
-bit array
-[0]* 26
-
-Footer
-file_szie - footer_size
-footer_size = index offset +  len, bloom offset + len, format version, magic number
-
-
-
-## 11. Alternatives considered and rejected
-Cassandra - Because our use case has 1 node 1 writer we do not need this 
-- use LWW: Last Write Wins
-    - If 2 entries of a key
-        - 1 data
-        - 1 tombstone
-    - If data timestamp is newer, we will return data
-    - if tombstone timestamp is new, we will return tombstone
-
-<!-- ## 7. Durability and crash recovery -->
-<!-- ## 8. Flush and compaction policy
-## 9. Concurrency model (v1)
-## 10. Testing and benchmark plan
-
-<!-- ## 12. Open questions --> -->
+- Compaction on its own background thread (today it runs when called)
+- Real track edges on the map, from OpenStreetMap and free aerial imagery
+- `kill -9` crash tests and property tests
+- A Windows build, and sharing sessions with friends by file

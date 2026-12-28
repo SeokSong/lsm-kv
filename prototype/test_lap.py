@@ -81,7 +81,7 @@ def f1_meta(session=9135, driver=1) -> dict:
     return {"session": {"session_key": session}, "driver": {"driver_number": driver}}
 
 
-def sim(number=2, session=1794869519, driver=4242) -> dict:
+def sim(number=2, session=1700000000, driver=4242) -> dict:
     data = exported(source="iracing", position={"lat": [50.0], "lon": [5.0], "alt": [400.0]},
                     meta={"session_id": session, "driver_id": driver})
     data["lap"] = dict(data["lap"], number=number)
@@ -90,7 +90,7 @@ def sim(number=2, session=1794869519, driver=4242) -> dict:
 
 def test_the_key_is_source_session_driver_lap():
     assert parse(exported(meta=f1_meta())).key == ("openf1", 9135, 1, 21)
-    assert parse(sim()).key == ("iracing", 1794869519, 4242, 2)
+    assert parse(sim()).key == ("iracing", 1700000000, 4242, 2)
 
 
 def test_a_lap_against_itself_is_the_same_lap():

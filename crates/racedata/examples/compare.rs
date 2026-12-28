@@ -5,7 +5,7 @@
 //! run with (in Docker, from the repo root):
 //!   cargo run -p racedata --example compare -- <store dir> <target> <comparison>
 //! a lap is 4 words:  sim <session id> <driver id> <lap>   or   f1 <session key> <driver> <lap>
-//!   cargo run -p racedata --example compare -- crates/racedata/data/store sim 1794869519 123456 2 f1 9135 1 21
+//!   cargo run -p racedata --example compare -- crates/racedata/data/store sim 1700000000 123456 2 f1 9135 1 21
 //! the ids are in the export command's list (cargo run -p racedata --example export -- <store dir>)
 //! a 10th word writes the whole comparison as JSON there too (what the app gets), for a closer look
 

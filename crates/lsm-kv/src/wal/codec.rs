@@ -12,6 +12,15 @@ const DELETE_BYTE_TYPE: u8 = 2;
 // crc + seq + type + keyLen + valueLen
 const HEADER_LEN: usize = 4 + 8 + 1 + 1 + 4;
 
+// bytes the record takes in the WAL: header + key + value
+pub fn encoded_len(record: &Record) -> usize {
+    let value_len: usize = match record.op {
+        Op::Put { ref value } => value.len(),
+        Op::Delete => TOMBSTONE_VALUE_LEN,
+    };
+    HEADER_LEN + record.key.len() + value_len
+}
+
 // checks the key and value fit the record format, without encoding anything.
 // the store runs this before a memtable swap so a rejected put can't trigger a flush
 pub fn validate(record: &Record) -> Result<(), WalError> {
