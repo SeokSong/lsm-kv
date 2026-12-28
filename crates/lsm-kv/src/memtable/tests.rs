@@ -248,3 +248,17 @@ fn overwrite_keeps_the_newest_seq() {
     let entries: Vec<(&[u8], u64, &Op)> = memtable.iter().collect();
     assert_eq!(entries, vec![(key.as_slice(), 2, &Op::Delete)]);
 }
+
+#[test]
+fn min_seq_is_the_oldest_write() {
+    let mut memtable: Memtable = Memtable::new();
+    assert_eq!(memtable.min_seq(), None);
+
+    memtable.put(5, telemetry_key(12, 1, 1), vec![1; 10]);
+    memtable.put(6, telemetry_key(11, 1, 1), vec![2; 10]);
+    // the seq-5 entry is overwritten, min_seq still says when the memtable's writes began
+    memtable.delete(7, telemetry_key(12, 1, 1));
+
+    assert_eq!(memtable.min_seq(), Some(5));
+    assert_eq!(memtable.max_seq(), Some(7));
+}

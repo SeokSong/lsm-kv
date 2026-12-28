@@ -1,6 +1,6 @@
 use super::*;
 use crate::config::{FlushConfig, MemtableConfig};
-use crate::manifest::MANIFEST_FILE_NAME;
+use crate::manifest::{LEVELS, MANIFEST_FILE_NAME};
 use crate::merge::MergeError;
 use crate::wal::{CorruptionReason, SizeField, WalError, encode};
 use std::io::Write;
@@ -145,12 +145,13 @@ impl Store {
         self.inner.wal.lock().unwrap().segment
     }
 
-    // entries per SSTable, in the order a get searches them
+    // entries per SSTable, in the order a get searches them (see sst_paths)
     fn sst_entry_counts(&self) -> Vec<usize> {
         let state: MutexGuard<'_, State> = self.inner.state.lock().unwrap();
         state
-            .sstables
+            .levels
             .iter()
+            .flatten()
             .map(|sst| sst.reader.iter().count())
             .collect()
     }
@@ -163,12 +164,14 @@ impl Store {
         self.inner.hooks.fail_flushes.store(count, Ordering::SeqCst);
     }
 
-    // file path of every SSTable, in the order a get searches them (newest max_seq first)
+    // file path of every SSTable, in the order a get searches them: L0 newest max_seq first,
+    // then L1, L2, ... each in key order
     fn sst_paths(&self) -> Vec<PathBuf> {
         let state: MutexGuard<'_, State> = self.inner.state.lock().unwrap();
         state
-            .sstables
+            .levels
             .iter()
+            .flatten()
             .map(|sst| sst.reader.path().to_path_buf())
             .collect()
     }
@@ -1325,4 +1328,329 @@ fn scans_and_puts_from_many_threads() {
         store.scan(&nth_key(0), &nth_key(total)).unwrap(),
         expected(0..total)
     );
+}
+
+// ---- levels (PR 4c-1) ----
+
+fn put_op(value: &[u8]) -> Op {
+    Op::Put {
+        value: value.to_vec(),
+    }
+}
+
+// one SSTable of a hand-made store: its level, and its entries in key order
+type PlannedSst = (u8, Vec<(Vec<u8>, u64, Op)>);
+
+// writes the SSTables and a manifest that lists them at the given levels, then opens the
+// store. how these tests put files in L1 and deeper before compaction exists
+fn open_with_levels(dir: &Path, planned: Vec<PlannedSst>) -> Store {
+    let mut manifest: Manifest = Manifest::new();
+    for (level, entries) in planned {
+        let file_number: u64 = manifest.new_file_number();
+        let path: PathBuf = dir.join(sst_file_name(file_number));
+        let mut writer: SstWriter = SstWriter::create(&path, &SstableConfig::default()).unwrap();
+        for (key, seq, op) in &entries {
+            writer.add(key, *seq, op).unwrap();
+        }
+        let info: SstInfo = writer.finish().unwrap();
+        let mut meta: SstMeta = SstMeta::new(file_number, &info);
+        meta.level = level;
+        manifest.last_seq = manifest.last_seq.max(meta.max_seq);
+        manifest.sstables.push(meta);
+    }
+    manifest.save(dir).unwrap();
+    Store::open(dir, Config::default()).unwrap()
+}
+
+#[test]
+fn flushes_land_in_level_0() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Store = Store::open(dir.path(), small_config(300)).unwrap();
+
+    put_keys(&store, 0..10);
+    store.wait_for_flushes();
+
+    assert_eq!(store.level_counts(), vec![4, 0, 0, 0, 0, 0, 0]);
+    assert!(store.manifest().sstables.iter().all(|sst| sst.level == 0));
+}
+
+#[test]
+fn level_counts_of_a_new_store() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Store = Store::open(dir.path(), Config::default()).unwrap();
+
+    assert_eq!(store.level_counts(), vec![0; LEVELS]);
+    assert_eq!(store.sstable_count(), 0);
+}
+
+#[test]
+fn levels_survive_reopen() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Store = open_with_levels(
+        dir.path(),
+        vec![
+            (0, vec![(nth_key(0), 5, put_op(b"a"))]),
+            (2, vec![(nth_key(1), 3, put_op(b"b"))]),
+            (2, vec![(nth_key(2), 2, put_op(b"c"))]),
+            (6, vec![(nth_key(3), 1, put_op(b"d"))]),
+        ],
+    );
+    assert_eq!(store.level_counts(), vec![1, 0, 2, 0, 0, 0, 1]);
+    assert_eq!(store.sstable_count(), 4);
+    store.close().unwrap();
+    drop(store);
+
+    let store: Store = Store::open(dir.path(), Config::default()).unwrap();
+
+    assert_eq!(store.level_counts(), vec![1, 0, 2, 0, 0, 0, 1]);
+    assert_eq!(store.get(&nth_key(3)).unwrap(), Some(b"d".to_vec()));
+}
+
+#[test]
+fn get_goes_level_by_level_not_by_max_seq() {
+    // K was written at seq 10 and sank to L2, then rewritten at seq 20 (now in L1). J, written
+    // at seq 30, was later compacted into the same L2 file, so that file's max_seq (30) is
+    // above the L1 file's (20). searched by max_seq the L2 file comes first: K's old value
+    let dir: TempDir = TempDir::new().unwrap();
+    let k: Vec<u8> = nth_key(1);
+    let j: Vec<u8> = nth_key(2);
+    let store: Store = open_with_levels(
+        dir.path(),
+        vec![
+            (1, vec![(k.clone(), 20, put_op(b"new"))]),
+            (
+                2,
+                vec![
+                    (k.clone(), 10, put_op(b"old")),
+                    (j.clone(), 30, put_op(b"j")),
+                ],
+            ),
+        ],
+    );
+
+    assert_eq!(store.get(&k).unwrap(), Some(b"new".to_vec()));
+    assert_eq!(store.get(&j).unwrap(), Some(b"j".to_vec()));
+    // scan was already right: the merge picks the highest seq whatever the file order
+    let values: Vec<Vec<u8>> = store
+        .scan(&nth_key(0), &nth_key(5))
+        .unwrap()
+        .into_iter()
+        .map(|kv| kv.value)
+        .collect();
+    assert_eq!(values, vec![b"new".to_vec(), b"j".to_vec()]);
+}
+
+#[test]
+fn a_tombstone_in_a_higher_level_hides_the_value_below() {
+    // same shape as above, the newer version of K is a delete
+    let dir: TempDir = TempDir::new().unwrap();
+    let k: Vec<u8> = nth_key(1);
+    let j: Vec<u8> = nth_key(2);
+    let store: Store = open_with_levels(
+        dir.path(),
+        vec![
+            (1, vec![(k.clone(), 20, Op::Delete)]),
+            (
+                2,
+                vec![
+                    (k.clone(), 10, put_op(b"old")),
+                    (j.clone(), 30, put_op(b"j")),
+                ],
+            ),
+        ],
+    );
+
+    assert_eq!(store.get(&k).unwrap(), None);
+    assert_eq!(store.scan(&k, &j).unwrap(), vec![]);
+}
+
+#[test]
+fn level_0_is_read_before_level_1() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Store = open_with_levels(
+        dir.path(),
+        vec![
+            (1, vec![(nth_key(1), 1, put_op(b"older"))]),
+            (0, vec![(nth_key(1), 2, put_op(b"newer"))]),
+        ],
+    );
+
+    assert_eq!(store.get(&nth_key(1)).unwrap(), Some(b"newer".to_vec()));
+}
+
+#[test]
+fn level_0_files_are_read_newest_first() {
+    // L0 files may overlap: the newest max_seq wins, wherever it's listed in the manifest
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Store = open_with_levels(
+        dir.path(),
+        vec![
+            (0, vec![(nth_key(1), 7, put_op(b"newest"))]),
+            (
+                0,
+                vec![
+                    (nth_key(0), 2, put_op(b"x")),
+                    (nth_key(1), 3, put_op(b"oldest")),
+                ],
+            ),
+            (
+                0,
+                vec![
+                    (nth_key(1), 5, put_op(b"middle")),
+                    (nth_key(4), 6, put_op(b"y")),
+                ],
+            ),
+        ],
+    );
+
+    assert_eq!(store.get(&nth_key(1)).unwrap(), Some(b"newest".to_vec()));
+    assert_eq!(store.get(&nth_key(0)).unwrap(), Some(b"x".to_vec()));
+    assert_eq!(store.get(&nth_key(4)).unwrap(), Some(b"y".to_vec()));
+}
+
+#[test]
+fn get_finds_the_one_file_in_a_level_that_can_hold_the_key() {
+    // 8 side-by-side files in L3, each with keys 10i and 10i + 2. listed out of order in the
+    // manifest, so the store has to sort them itself
+    let dir: TempDir = TempDir::new().unwrap();
+    let order: [usize; 8] = [5, 2, 7, 0, 3, 6, 1, 4];
+    let planned: Vec<PlannedSst> = order
+        .iter()
+        .map(|&i| {
+            (
+                3,
+                vec![
+                    (nth_key(10 * i), 1, put_op(&[i as u8, 0])),
+                    (nth_key(10 * i + 2), 1, put_op(&[i as u8, 2])),
+                ],
+            )
+        })
+        .collect();
+    let store: Store = open_with_levels(dir.path(), planned);
+    assert_eq!(store.level_counts(), vec![0, 0, 0, 8, 0, 0, 0]);
+
+    for i in 0..8 {
+        assert_eq!(store.get(&nth_key(10 * i)).unwrap(), Some(vec![i as u8, 0]));
+        assert_eq!(
+            store.get(&nth_key(10 * i + 2)).unwrap(),
+            Some(vec![i as u8, 2])
+        );
+        // inside a file's range but not in it
+        assert_eq!(store.get(&nth_key(10 * i + 1)).unwrap(), None);
+        // in the gap between two files
+        assert_eq!(store.get(&nth_key(10 * i + 5)).unwrap(), None);
+    }
+    // before the first file and after the last one
+    assert_eq!(store.get(&[0x00]).unwrap(), None);
+    assert_eq!(store.get(&[0xFF; 12]).unwrap(), None);
+    // the level's files in key order
+    let paths: Vec<PathBuf> = store.sst_paths();
+    let expected: Vec<PathBuf> = (0..8)
+        .map(|i| {
+            let position: usize = order.iter().position(|&o| o == i).unwrap();
+            dir.path().join(sst_file_name(position as u64 + 1))
+        })
+        .collect();
+    assert_eq!(paths, expected);
+}
+
+#[test]
+fn scan_reads_every_level() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Store = open_with_levels(
+        dir.path(),
+        vec![
+            (0, vec![(nth_key(0), 9, put_op(b"0"))]),
+            (1, vec![(nth_key(1), 8, put_op(b"1"))]),
+            (
+                4,
+                vec![(nth_key(2), 7, put_op(b"2")), (nth_key(3), 6, put_op(b"3"))],
+            ),
+            (6, vec![(nth_key(4), 1, put_op(b"4"))]),
+        ],
+    );
+
+    let values: Vec<Vec<u8>> = store
+        .scan(&nth_key(0), &nth_key(10))
+        .unwrap()
+        .into_iter()
+        .map(|kv| kv.value)
+        .collect();
+
+    assert_eq!(
+        values,
+        vec![
+            b"0".to_vec(),
+            b"1".to_vec(),
+            b"2".to_vec(),
+            b"3".to_vec(),
+            b"4".to_vec()
+        ]
+    );
+}
+
+#[test]
+fn drop_ranges_looks_in_every_level() {
+    // session 1's keys sit in L0, L3 and L6, session 2's in L3 next to them
+    let dir: TempDir = TempDir::new().unwrap();
+    let session = |session: u8, i: u8| vec![0x01, 0x00, 0x00, 0x00, session, i];
+    let store: Store = open_with_levels(
+        dir.path(),
+        vec![
+            (0, vec![(session(1, 1), 4, put_op(b"a"))]),
+            (3, vec![(session(1, 2), 3, put_op(b"b"))]),
+            (3, vec![(session(2, 1), 2, put_op(b"keep"))]),
+            (6, vec![(session(1, 3), 1, put_op(b"c"))]),
+        ],
+    );
+
+    let info: DropInfo = store
+        .drop_ranges(&[(session(1, 0), session(2, 0))])
+        .unwrap();
+
+    assert_eq!(info.files, 3);
+    assert_eq!(store.level_counts(), vec![0, 0, 0, 1, 0, 0, 0]);
+    assert_eq!(store.get(&session(1, 2)).unwrap(), None);
+    assert_eq!(store.get(&session(1, 3)).unwrap(), None);
+    assert_eq!(store.get(&session(2, 1)).unwrap(), Some(b"keep".to_vec()));
+    assert_eq!(store.manifest().sstables.len(), 1);
+}
+
+#[test]
+fn drop_ranges_refuses_a_straddling_file_in_a_deep_level() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let session = |session: u8, i: u8| vec![0x01, 0x00, 0x00, 0x00, session, i];
+    let store: Store = open_with_levels(
+        dir.path(),
+        vec![(
+            5,
+            vec![
+                (session(1, 1), 1, put_op(b"a")),
+                (session(2, 1), 1, put_op(b"b")),
+            ],
+        )],
+    );
+
+    assert!(matches!(
+        store.drop_ranges(&[(session(1, 0), session(2, 0))]),
+        Err(StoreError::Drop(DropError::Straddles))
+    ));
+    assert_eq!(store.level_counts(), vec![0, 0, 0, 0, 0, 1, 0]);
+}
+
+#[test]
+fn ingest_refuses_overlap_with_a_deep_level() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Store = open_with_levels(dir.path(), vec![(4, vec![(nth_key(5), 1, put_op(b"x"))])]);
+
+    let mut ingest: Ingest<'_> = store.begin_ingest().unwrap();
+    for i in 4..7 {
+        ingest.put(nth_key(i), b"new".to_vec()).unwrap();
+    }
+
+    assert!(matches!(
+        ingest.commit(),
+        Err(StoreError::Ingest(IngestError::Overlaps))
+    ));
+    assert_eq!(store.get(&nth_key(5)).unwrap(), Some(b"x".to_vec()));
 }

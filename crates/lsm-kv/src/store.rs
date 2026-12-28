@@ -1,3 +1,4 @@
+mod compaction;
 mod drop_range;
 mod error;
 mod ingest;
@@ -13,13 +14,15 @@ use std::time::{Duration, Instant};
 use crate::config::{Config, SstableConfig};
 use crate::fs_util::sync_parent_dir;
 use crate::manifest::{
-    FileKind, Manifest, SstMeta, obsolete_files, parse_file_name, sst_file_name, wal_file_name,
+    FileKind, LEVELS, Manifest, SstMeta, obsolete_files, parse_file_name, sst_file_name,
+    wal_file_name,
 };
 use crate::memtable::{Lookup, Memtable};
 use crate::merge::{Source, memtable_range_source, merge};
 use crate::sstable::{SstInfo, SstLookup, SstReader, SstWriter};
 use crate::wal::{self, Op, Record, WalError, WalWriter};
 
+pub use compaction::CompactionInfo;
 pub use drop_range::DropInfo;
 pub use error::{DropError, IngestError, StoreError};
 pub use ingest::{Ingest, IngestInfo};
@@ -52,6 +55,9 @@ struct Inner {
     wal: Mutex<WalState>,
     manifest: Mutex<Manifest>,
     state: Mutex<State>,
+    // held for a whole compaction, so there's only ever one. taken before Manifest and State,
+    // never with WAL (rule 11)
+    compaction: Mutex<compaction::Cursor>,
     // notified whenever the frozen queue, failed, or closing changes
     state_changed: Condvar,
     stats: Stats,
@@ -72,8 +78,9 @@ struct State {
     active: Memtable,
     // oldest first. the queue only grows at the back, so this is also seq order
     frozen: VecDeque<FrozenSlot>,
-    // newest max_seq first, the order a get searches them
-    sstables: Vec<Arc<LiveSst>>,
+    // one list per level, LEVELS long. L0: newest max_seq first (files may overlap).
+    // L1 and deeper: sorted by first_key, no overlap
+    levels: Vec<Vec<Arc<LiveSst>>>,
     // a flush, manifest save, or WAL write failed: writes are refused, reads still work
     failed: bool,
     // close started: writes are refused, the flush thread finishes the queue and stops
@@ -96,10 +103,11 @@ struct FrozenSlot {
     retry_at: Option<Instant>,
 }
 
-// a live SSTable: what the manifest says about it plus the open file
+// a live SSTable: what the manifest says about it plus the open file. the reader is shared
+// so a trivial move can list the same file at a new level without opening it again
 struct LiveSst {
     meta: SstMeta,
-    reader: SstReader,
+    reader: Arc<SstReader>,
 }
 
 // the steps of a flush, in order. tests stop after one of them to act out a crash there
@@ -126,6 +134,10 @@ struct Stats {
     flushes: AtomicU64,
     failed_flush_attempts: AtomicU64,
     ingests: AtomicU64,
+    compactions: AtomicU64,
+    trivial_moves: AtomicU64,
+    compaction_bytes_read: AtomicU64,
+    compaction_bytes_written: AtomicU64,
 }
 
 // counters for benchmarks: how often puts waited on a full frozen queue, and for how long
@@ -137,6 +149,14 @@ pub struct StoreStats {
     pub failed_flush_attempts: u64,
     // committed bulk loads
     pub ingests: u64,
+    // finished compactions, trivial moves included
+    pub compactions: u64,
+    // compactions that only moved files down a level, nothing rewritten
+    pub trivial_moves: u64,
+    // input bytes read and output bytes written by compactions. write amplification is
+    // (WAL + flushed + compaction_bytes_written) / user bytes
+    pub compaction_bytes_read: u64,
+    pub compaction_bytes_written: u64,
 }
 
 impl Store {
@@ -171,11 +191,11 @@ impl Store {
             fs::remove_file(path)?;
         }
 
-        let mut sstables: Vec<Arc<LiveSst>> = Vec::with_capacity(manifest.sstables.len());
+        // each file goes to its own level, insert_sst keeps every level in order
+        let mut levels: Vec<Vec<Arc<LiveSst>>> = vec![Vec::new(); LEVELS];
         for meta in &manifest.sstables {
-            sstables.push(Arc::new(open_sstable(dir, meta.clone())?));
+            insert_sst(&mut levels, Arc::new(open_sstable(dir, meta.clone())?));
         }
-        sstables.sort_by_key(|sst| std::cmp::Reverse(sst.meta.max_seq));
 
         // next seq is past everything in an SSTable (last_seq, 0 for a new store) and
         // everything replayed. every segment comes back as its own memtable, oldest first
@@ -226,11 +246,12 @@ impl Store {
                     .iter()
                     .map(|frozen| FrozenSlot::new(frozen.clone()))
                     .collect(),
-                sstables,
+                levels,
                 failed: false,
                 closing: false,
                 flush_error: None,
             }),
+            compaction: Mutex::new(compaction::Cursor::new()),
             state_changed: Condvar::new(),
             stats: Stats::default(),
             #[cfg(test)]
@@ -272,11 +293,12 @@ impl Store {
         self.write(key, Op::Delete)
     }
 
-    // newest first: active memtable, frozen memtables, SSTables by max_seq.
-    // the first Found or Deleted wins, a tombstone hides every older value.
+    // newest first: active memtable, frozen memtables, L0 newest first, then one file per
+    // level L1..L6. newer data always sits above older data for the same key, so the first
+    // Found or Deleted wins, a tombstone hides every older value.
     // only the active memtable is read under the lock, the rest after it's released (rule 5)
     pub fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
-        let (frozen, sstables): (Vec<Arc<Frozen>>, Vec<Arc<LiveSst>>) = {
+        let (frozen, levels): (Vec<Arc<Frozen>>, Vec<Vec<Arc<LiveSst>>>) = {
             let state: MutexGuard<'_, State> = lock(&self.inner.state)?;
             match state.active.get(key) {
                 Lookup::Found(value) => return Ok(Some(value.to_vec())),
@@ -289,7 +311,7 @@ impl Store {
                 .rev()
                 .map(|slot| slot.frozen.clone())
                 .collect();
-            (frozen, state.sstables.clone())
+            (frozen, state.levels.clone())
         };
 
         for frozen in &frozen {
@@ -300,15 +322,26 @@ impl Store {
             }
         }
 
-        for sst in &sstables {
-            // outside the file's key range: skip it without touching the bloom filter
-            if key < sst.meta.first_key.as_slice() || key > sst.meta.last_key.as_slice() {
-                continue;
-            }
-            match sst.reader.get(key)? {
-                SstLookup::Found(value) => return Ok(Some(value)),
-                SstLookup::Deleted => return Ok(None),
-                SstLookup::NotFound => {}
+        for (level, files) in levels.iter().enumerate() {
+            let candidates: Vec<&Arc<LiveSst>> = if level == 0 {
+                // L0 files may overlap: every one whose range holds the key, newest first
+                files.iter().filter(|sst| sst.meta.holds(key)).collect()
+            } else {
+                // no overlap: the first file whose last key is >= key is the only one that
+                // can hold it, and only if the key isn't in the gap before that file
+                let i: usize = files.partition_point(|sst| sst.meta.last_key.as_slice() < key);
+                files
+                    .get(i)
+                    .filter(|sst| sst.meta.holds(key))
+                    .into_iter()
+                    .collect()
+            };
+            for sst in candidates {
+                match sst.reader.get(key)? {
+                    SstLookup::Found(value) => return Ok(Some(value)),
+                    SstLookup::Deleted => return Ok(None),
+                    SstLookup::NotFound => {}
+                }
             }
         }
 
@@ -326,7 +359,9 @@ impl Store {
                 .iter()
                 .map(|slot| slot.frozen.clone())
                 .collect();
-            (active, frozen, state.sstables.clone())
+            // every file of every level, any order: the merge picks the newest seq
+            let sstables: Vec<Arc<LiveSst>> = state.levels.iter().flatten().cloned().collect();
+            (active, frozen, sstables)
         };
 
         let mut sources: Vec<Source<'_>> = Vec::new();
@@ -400,11 +435,16 @@ impl Store {
     }
 
     pub fn sstable_count(&self) -> usize {
+        self.level_counts().iter().sum()
+    }
+
+    // SSTables per level, L0 first. always LEVELS long
+    pub fn level_counts(&self) -> Vec<usize> {
         self.inner
             .state
             .lock()
-            .map(|state| state.sstables.len())
-            .unwrap_or(0)
+            .map(|state| state.levels.iter().map(Vec::len).collect())
+            .unwrap_or_else(|_| vec![0; LEVELS])
     }
 
     pub fn stats(&self) -> StoreStats {
@@ -415,6 +455,10 @@ impl Store {
             flushes: stats.flushes.load(Ordering::Relaxed),
             failed_flush_attempts: stats.failed_flush_attempts.load(Ordering::Relaxed),
             ingests: stats.ingests.load(Ordering::Relaxed),
+            compactions: stats.compactions.load(Ordering::Relaxed),
+            trivial_moves: stats.trivial_moves.load(Ordering::Relaxed),
+            compaction_bytes_read: stats.compaction_bytes_read.load(Ordering::Relaxed),
+            compaction_bytes_written: stats.compaction_bytes_written.load(Ordering::Relaxed),
         }
     }
 
@@ -627,11 +671,9 @@ impl Inner {
 
         // 4. reads switch from the frozen memtable to the SSTable in one step
         let mut state: MutexGuard<'_, State> = lock(&self.state).map_err(FlushFailure::fatal)?;
+        // a flushed file has level 0 (SstMeta::new)
         if let Some(sst) = sst {
-            let position: usize = state
-                .sstables
-                .partition_point(|live| live.meta.max_seq > sst.meta.max_seq);
-            state.sstables.insert(position, sst);
+            insert_sst(&mut state.levels, sst);
         }
         state
             .frozen
@@ -781,6 +823,16 @@ fn new_store_manifest(dir: &Path) -> Result<Manifest, StoreError> {
     Ok(manifest)
 }
 
+fn insert_sst(levels: &mut [Vec<Arc<LiveSst>>], sst: Arc<LiveSst>) {
+    let files: &mut Vec<Arc<LiveSst>> = &mut levels[sst.meta.level as usize];
+    let position: usize = if sst.meta.level == 0 {
+        files.partition_point(|live| live.meta.max_seq > sst.meta.max_seq)
+    } else {
+        files.partition_point(|live| live.meta.first_key < sst.meta.first_key)
+    };
+    files.insert(position, sst);
+}
+
 fn open_sstable(dir: &Path, meta: SstMeta) -> Result<LiveSst, StoreError> {
     let path: PathBuf = dir.join(sst_file_name(meta.file_number));
     let actual: u64 = fs::metadata(&path)?.len();
@@ -792,7 +844,16 @@ fn open_sstable(dir: &Path, meta: SstMeta) -> Result<LiveSst, StoreError> {
         });
     }
     let reader: SstReader = SstReader::open(&path)?;
-    Ok(LiveSst { meta, reader })
+    Ok(LiveSst {
+        meta,
+        reader: Arc::new(reader),
+    })
+}
+
+// the first n bytes of a key, or the whole key if it's shorter. bulk load and compaction
+// start a new file whenever this changes (n = split_prefix_len: namespace + session)
+fn prefix(key: &[u8], n: usize) -> &[u8] {
+    &key[..key.len().min(n)]
 }
 
 // best effort: whatever is left is unlisted, the next open deletes it anyway
@@ -811,6 +872,12 @@ struct TestHooks {
     pause_flush: std::sync::atomic::AtomicBool,
     // this many upcoming SSTable writes fail as if the disk were full
     fail_flushes: std::sync::atomic::AtomicU32,
+    // this many upcoming compaction output files fail the same way
+    fail_compactions: std::sync::atomic::AtomicU32,
+    // while true a compaction waits after writing its outputs, before the swap (no lock held).
+    // compaction_paused says it got there
+    pause_compaction: std::sync::atomic::AtomicBool,
+    compaction_paused: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(test)]
@@ -827,6 +894,30 @@ impl TestHooks {
             .is_ok();
         if failed {
             return Err(StoreError::Io(std::io::Error::other("test: flush failed")));
+        }
+        Ok(())
+    }
+
+    fn before_compaction_swap(&self) {
+        if self.pause_compaction.load(Ordering::SeqCst) {
+            self.compaction_paused.store(true, Ordering::SeqCst);
+        }
+        while self.pause_compaction.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn before_compaction_output(&self) -> Result<(), StoreError> {
+        let failed: bool = self
+            .fail_compactions
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok();
+        if failed {
+            return Err(StoreError::Io(std::io::Error::other(
+                "test: compaction failed",
+            )));
         }
         Ok(())
     }

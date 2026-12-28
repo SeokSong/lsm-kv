@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use super::error::ManifestCorruption;
-use super::{Manifest, SstMeta};
+use super::{LEVELS, Manifest, SstMeta};
 
 // manifest layout (little endian):
 //   | magic 4B | version 2B | next_file_number 8B | last_seq 8B |
@@ -9,11 +9,12 @@ use super::{Manifest, SstMeta};
 //   | sst count 4B | sst ... |
 //   | CRC32 4B |
 // one sst:
-//   | file_number 8B | file_size 8B | min_seq 8B | max_seq 8B |
+//   | file_number 8B | file_size 8B | min_seq 8B | max_seq 8B | level 1B |
 //   | first keyLen 1B | first key | last keyLen 1B | last key |
+// version 1 has no level byte: every file loads at level 0
 // the CRC covers everything before it
 pub const MAGIC: u32 = 0x4C53_4D4D; // "LSMM"
-pub const FORMAT_VERSION: u16 = 1;
+pub const FORMAT_VERSION: u16 = 2;
 const CRC_LEN: usize = 4;
 // magic + version + next_file_number + last_seq + wal count + sst count + CRC
 const MIN_LEN: usize = 4 + 2 + 8 + 8 + 4 + 4 + CRC_LEN;
@@ -38,6 +39,7 @@ pub fn encode(manifest: &Manifest) -> Result<Vec<u8>, ManifestCorruption> {
         encoded.extend_from_slice(&sst.file_size.to_le_bytes());
         encoded.extend_from_slice(&sst.min_seq.to_le_bytes());
         encoded.extend_from_slice(&sst.max_seq.to_le_bytes());
+        encoded.extend_from_slice(&sst.level.to_le_bytes());
         encoded.push(sst.first_key.len() as u8);
         encoded.extend_from_slice(&sst.first_key);
         encoded.push(sst.last_key.len() as u8);
@@ -69,7 +71,8 @@ pub fn decode(bytes: &[u8]) -> Result<Manifest, ManifestCorruption> {
         return Err(ManifestCorruption::BadMagic);
     }
     let version: u16 = reader.u16()?;
-    if version != FORMAT_VERSION {
+    // a range: every version from the first one up to the current one
+    if !(1..=FORMAT_VERSION).contains(&version) {
         return Err(ManifestCorruption::UnsupportedVersion(version));
     }
 
@@ -91,6 +94,7 @@ pub fn decode(bytes: &[u8]) -> Result<Manifest, ManifestCorruption> {
             file_size: reader.u64()?,
             min_seq: reader.u64()?,
             max_seq: reader.u64()?,
+            level: if version == 1 { 0 } else { reader.take(1)?[0] },
             first_key: reader.key()?,
             last_key: reader.key()?,
         });
@@ -138,7 +142,29 @@ fn validate(manifest: &Manifest) -> Result<(), ManifestCorruption> {
         if sst.first_key.len() > u8::MAX as usize || sst.last_key.len() > u8::MAX as usize {
             return Err(ManifestCorruption::KeyTooLong(sst.file_number));
         }
+        if sst.level as usize >= LEVELS {
+            return Err(ManifestCorruption::BadLevel(sst.file_number));
+        }
     }
+
+    // no overlap inside a level, L1 and deeper. L0 may overlap: flushes land there in any
+    // key order. sorted by first_key, any overlap shows up between neighbors
+    for level in 1..LEVELS as u8 {
+        let mut files: Vec<&SstMeta> = manifest
+            .sstables
+            .iter()
+            .filter(|sst| sst.level == level)
+            .collect();
+        files.sort_by(|a, b| a.first_key.cmp(&b.first_key));
+
+        for pair in files.windows(2) {
+            let (prev, next) = (pair[0], pair[1]);
+            if prev.last_key >= next.first_key {
+                return Err(ManifestCorruption::LevelOverlap(level));
+            }
+        }
+    }
+
     Ok(())
 }
 

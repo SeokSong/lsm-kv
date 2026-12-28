@@ -18,6 +18,9 @@ fn default_values() {
     assert_eq!(config.sstable.bloom_bits_per_key, 6);
     assert_eq!(config.flush.max_attempts, 3);
     assert_eq!(config.flush.retry_backoff_ms, 100);
+    assert_eq!(config.compaction.l0_trigger, 4);
+    assert_eq!(config.compaction.level1_bytes, 320 * 1024 * 1024);
+    assert_eq!(config.compaction.level_ratio, 10);
 }
 
 #[test]
@@ -143,6 +146,45 @@ fn zero_target_file_bytes_is_rejected() {
         result,
         Err(ConfigError::Invalid {
             field: "sstable.target_file_bytes",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn zero_l0_trigger_is_rejected() {
+    let result = Config::from_toml_str("[compaction]\nl0_trigger = 0\n");
+
+    assert!(matches!(
+        result,
+        Err(ConfigError::Invalid {
+            field: "compaction.l0_trigger",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn zero_level1_bytes_is_rejected() {
+    let result = Config::from_toml_str("[compaction]\nlevel1_bytes = 0\n");
+
+    assert!(matches!(
+        result,
+        Err(ConfigError::Invalid {
+            field: "compaction.level1_bytes",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn level_ratio_below_2_is_rejected() {
+    let result = Config::from_toml_str("[compaction]\nlevel_ratio = 1\n");
+
+    assert!(matches!(
+        result,
+        Err(ConfigError::Invalid {
+            field: "compaction.level_ratio",
             ..
         })
     ));

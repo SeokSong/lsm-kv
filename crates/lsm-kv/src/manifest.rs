@@ -22,6 +22,10 @@ pub use files::{
 
 // file numbers start at 1, 0 is never a file
 const FIRST_FILE_NUMBER: u64 = 1;
+// L0 holds flushed files (they may overlap), L1..L6 never overlap inside a level.
+// u8 for a level itself: the manifest stores it in 1 byte
+pub const LEVELS: usize = 7;
+pub const BOTTOM_LEVEL: u8 = 6;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Manifest {
@@ -44,6 +48,7 @@ pub struct SstMeta {
     // reads go newest max_seq first
     pub min_seq: u64,
     pub max_seq: u64,
+    pub level: u8,
     // lets a get skip a file whose key range can't hold the key, before the bloom filter
     pub first_key: Vec<u8>,
     pub last_key: Vec<u8>,
@@ -56,9 +61,20 @@ impl SstMeta {
             file_size: info.file_size,
             min_seq: info.min_seq,
             max_seq: info.max_seq,
+            level: 0,
             first_key: info.first_key.clone(),
             last_key: info.last_key.clone(),
         }
+    }
+
+    // the key sits inside first_key..=last_key (it may still be missing from the file)
+    pub fn holds(&self, key: &[u8]) -> bool {
+        self.first_key.as_slice() <= key && key <= self.last_key.as_slice()
+    }
+
+    // the two files' key ranges share at least one key
+    pub fn overlaps(&self, other: &SstMeta) -> bool {
+        self.first_key <= other.last_key && other.first_key <= self.last_key
     }
 }
 

@@ -11,6 +11,7 @@ pub struct Config {
     pub memtable: MemtableConfig,
     pub sstable: SstableConfig,
     pub flush: FlushConfig,
+    pub compaction: CompactionConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -73,6 +74,28 @@ impl Default for FlushConfig {
         FlushConfig {
             max_attempts: 3,
             retry_backoff_ms: 100,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CompactionConfig {
+    // L0 -> L1 once L0 has this many files
+    pub l0_trigger: usize,
+    // L1's size target in file bytes. L(n) -> L(n+1) once a level is over its target
+    pub level1_bytes: u64,
+    // each level's target is this many times the one above (L2 = 10 x L1)
+    pub level_ratio: u64,
+}
+
+impl Default for CompactionConfig {
+    fn default() -> CompactionConfig {
+        CompactionConfig {
+            l0_trigger: 4,
+            // 10 full-size files
+            level1_bytes: 10 * 32 * 1024 * 1024,
+            level_ratio: 10,
         }
     }
 }
@@ -142,6 +165,26 @@ impl Config {
             return Err(ConfigError::Invalid {
                 field: "sstable.target_file_bytes",
                 reason: "must be greater than 0",
+            });
+        }
+        // 0 would compact L0 with nothing in it
+        if self.compaction.l0_trigger == 0 {
+            return Err(ConfigError::Invalid {
+                field: "compaction.l0_trigger",
+                reason: "must be at least 1",
+            });
+        }
+        if self.compaction.level1_bytes == 0 {
+            return Err(ConfigError::Invalid {
+                field: "compaction.level1_bytes",
+                reason: "must be greater than 0",
+            });
+        }
+        // 1 or less: every level would have the same target, deeper levels never grow
+        if self.compaction.level_ratio < 2 {
+            return Err(ConfigError::Invalid {
+                field: "compaction.level_ratio",
+                reason: "must be at least 2",
             });
         }
         // 0 tries would mark the store failed before a flush ever ran

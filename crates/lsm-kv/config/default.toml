@@ -24,3 +24,12 @@ split_prefix_len = 5
 max_attempts = 3
 # wait before the 2nd try, doubles after each failure: 100, 200, 400 ms
 retry_backoff_ms = 100
+
+[compaction]
+# L0 -> L1 once L0 has this many files
+l0_trigger = 4
+# L1's size target in file bytes, 10 full-size files (320 MiB). a level over its target
+# is compacted into the next one
+level1_bytes = 335_544_320
+# each level's target is this many times the one above: L2 3.2 GiB, L3 32 GiB, ...
+level_ratio = 10

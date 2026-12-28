@@ -126,6 +126,8 @@ fn sst_meta_from_a_real_sstable() {
 
     assert_eq!(meta.min_seq, 4);
     assert_eq!(meta.max_seq, 9);
+    // a new file starts in L0. ingest moves its files to the bottom level itself
+    assert_eq!(meta.level, 0);
     assert_eq!(meta.first_key, vec![0x01, 0x01]);
     assert_eq!(meta.last_key, vec![0x01, 0x02]);
     assert_eq!(meta.file_size, fs::metadata(&path).unwrap().len());
