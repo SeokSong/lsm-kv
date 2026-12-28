@@ -143,7 +143,7 @@ Cargo workspace, three crates (split Nov 18, app-core Dec 16), plus the app:
     - Lap math in Rust (`racedata::compare`): the prototype's math plus VRS's segments, line distance and turn radius, matching the prototype to 1e-9 (golden test)
     - The app, LSM-KV (Tauri + React): home, sessions, lap picker, .ibt import, OpenF1 downloads in the background while you pick
     - The analysis screen (VRS screen 4): segment bar with zoom, map with both lines and cars, inputs, uPlot charts with one cursor, playback, switch laps in place. My W13 lap against Verstappen's pole lap in the app: the first demo
-    - 672 unit tests (291 store, 348 racedata, 33 app-core) + 29 UI tests + 37 Python tests for the prototype, CI on Linux and macOS
+    - 673 unit tests (292 store, 348 racedata, 33 app-core) + 29 UI tests + 37 Python tests for the prototype, CI on Linux and macOS
     - Benchmarks on Mac: crc32fast is 3-4x faster than crc32c, fsync is ~99.9% of a put (~3 ms, ~350 appends/s), memtable get allocation costs nothing measurable (copy ~0.2 us per 2 KB), a full 32 MiB SSTable flush takes ~40 ms, bloom makes missing-key gets ~9x faster
 - Next ([ROADMAP.md](ROADMAP.md))
     - Real track edges on the map: the track-edges crate (v0.1.0) into app-core, tile cache store
