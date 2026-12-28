@@ -1,6 +1,6 @@
 # Crash Recovery
 
-**Status:** Done for PR 3a. Manifest load, cleanup of unlisted files, SSTables, and WAL segment replay are all wired into `Store::open` and tested at every flush crash point. kill -9 tests come in week 5.
+**Status:** Done for PR 3a. Manifest load, cleanup of unlisted files, SSTables, and WAL segment replay are all wired into `Store::open` and tested at every flush crash point. `kill -9` tests and a property test (Dec 28) below.
 
 ## Guarantee
 
@@ -53,7 +53,11 @@
 - Done: bit flips return `CrcMismatch`, failed writer refuses appends
 - Done: replay on real files, cut at every byte offset (records and file length checked), append after a torn tail, corruption offset
 - Done: a crash before and after every flush step (flush stopped by hand, store dropped, reopened). Checks the files and manifest at the crash, then that nothing is lost and no garbage is left
-- Later: kill -9 during a write loop, then reopen and check every acked write
+- Done (Dec 28): `kill -9` ([tests/kill9.rs](../crates/lsm-kv/tests/kill9.rs)). A child process puts and deletes as fast as it can, flushing (4 KiB memtable) and compacting every 64 operations, and prints each operation once it's acked. The parent sends SIGKILL at 8 different points, opens the store, and checks every key: it holds its last acked value, or the one operation that may have been in flight. Then the store takes writes again. The child is the test binary run again with `LSM_KV_KILL9_DIR` set
+  - What it catches: acked data that only sat in the process (a torn WAL write, a buffer not written yet), and recovery bugs (replay skipping records). Checked by breaking both on purpose
+  - What it can't: data the OS had but the disk didn't. A kill leaves the page cache alone, only a power cut tests fsync
+- Done (Dec 28): a property test ([store/proptests.rs](../crates/lsm-kv/src/store/proptests.rs), proptest). Random sequences of up to 60 operations (put, delete, get, scan, flush, compact, compact_now, reopen, drop a session, bulk load a session, a crash after any flush or compaction step) against a `BTreeMap`. After every operation the whole store must match the model by scan and by get. A refused drop or ingest must change nothing. At the end it reopens, checks again, and every SSTable on disk must be listed. 256 sequences by default, `PROPTEST_CASES=3000` ran clean
+  - Checked by breaking the store on purpose: tombstones always dropped, a drop taking a file with other sessions in it, a drop of unflushed data, get ignoring an SSTable tombstone. Each was found and shrunk to a few operations. Frozen memtables are out of its reach (flushes run straight through), the `kill -9` test covers those
 
 ## Open questions
 

@@ -111,6 +111,9 @@ A golden test checks the Rust results match the prototype's to 1e-9.
 - 673 Rust tests: 292 for the store, 348 for racedata, 33 for app-core. Also 29 UI tests
   (Vitest) and 37 Python tests for the prototype
 - Crash tests at every step of a flush and a compaction, a deadlock test, and golden tests
+- `kill -9` tests: a process killed mid-write, then every acknowledged write checked
+- A property test (proptest): random sequences of puts, deletes, flushes, compactions, crashes,
+  drops and bulk loads, checked against a `BTreeMap` after every step
 - The compaction tests were checked by breaking the code on purpose: each break makes a test fail
 - CI runs on Linux and macOS
 
@@ -138,5 +141,4 @@ OpenF1 at runtime and is never committed.
 
 - Compaction on its own background thread (today it runs when called)
 - Real track edges on the map, from OpenStreetMap and free aerial imagery
-- `kill -9` crash tests and property tests
 - A Windows build, and sharing sessions with friends by file

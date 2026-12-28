@@ -28,3 +28,5 @@ ureq = "2.12.1"
 crc32c = "0.6.9"
 criterion = "0.8.2"
 tempfile = "3.27.0"
+# random operation sequences against a model, shrunk to the smallest failing one
+proptest = "1"

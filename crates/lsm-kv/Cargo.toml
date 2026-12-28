@@ -18,6 +18,8 @@ toml = { workspace = true }
 crc32c = { workspace = true }
 criterion = { workspace = true }
 tempfile = { workspace = true }
+# store/proptests.rs: random operation sequences checked against a BTreeMap
+proptest = { workspace = true }
 
 [[bench]]
 name = "crc"
