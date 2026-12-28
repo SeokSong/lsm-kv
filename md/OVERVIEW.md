@@ -143,11 +143,14 @@ Cargo workspace, three crates (split Nov 18, app-core Dec 16), plus the app:
     - Lap math in Rust (`racedata::compare`): the prototype's math plus VRS's segments, line distance and turn radius, matching the prototype to 1e-9 (golden test)
     - The app, LSM-KV (Tauri + React): home, sessions, lap picker, .ibt import, OpenF1 downloads in the background while you pick
     - The analysis screen (VRS screen 4): segment bar with zoom, map with both lines and cars, inputs, uPlot charts with one cursor, playback, switch laps in place. My W13 lap against Verstappen's pole lap in the app: the first demo
-    - 683 unit tests (302 store, 348 racedata, 33 app-core) + 29 UI tests + 37 Python tests for the prototype, CI on Linux and macOS
+    - Compaction on its own thread (PR #39, Dec 28): `[compaction] auto = true`, retries then pauses until the next flush
+    - `kill -9` tests and a proptest model test against a `BTreeMap` (PR #40, Dec 28)
+    - Real track edges on the map (PR #41, Dec 28): the track-edges crate measures them from OpenStreetMap and free aerial imagery after each import, tiles cached in their own store ([TRACK_EDGES.md](TRACK_EDGES.md))
+    - 709 Rust tests (303 store + 2 `kill -9`, 350 racedata, 54 app-core) + 39 UI tests + 37 Python tests for the prototype, CI on Linux and macOS
     - Benchmarks on Mac: crc32fast is 3-4x faster than crc32c, fsync is ~99.9% of a put (~3 ms, ~350 appends/s), memtable get allocation costs nothing measurable (copy ~0.2 us per 2 KB), a full 32 MiB SSTable flush takes ~40 ms, bloom makes missing-key gets ~9x faster
 - Next ([ROADMAP.md](ROADMAP.md))
-    - Real track edges on the map: the track-edges crate (v0.1.0) into app-core, tile cache store
-    - Later: export, Windows support
+    - The first real track-edges build in the app (not run against the live sites yet)
+    - Export a session (milestone 2), Windows support (milestone 4)
 
 ## Milestones
 

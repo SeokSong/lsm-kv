@@ -110,8 +110,8 @@ A golden test checks the Rust results match the prototype's to 1e-9.
 
 ## Tests
 
-- 683 Rust tests: 302 for the store, 348 for racedata, 33 for app-core. Also 29 UI tests
-  (Vitest) and 37 Python tests for the prototype
+- 709 Rust tests: 303 for the store plus 2 `kill -9` tests, 350 for racedata, 54 for app-core.
+  Also 39 UI tests (Vitest) and 37 Python tests for the prototype
 - Crash tests at every step of a flush and a compaction, a deadlock test, and golden tests
 - `kill -9` tests: a process killed mid-write, then every acknowledged write checked
 - A property test (proptest): random sequences of puts, deletes, flushes, compactions, crashes,
@@ -141,5 +141,4 @@ OpenF1 at runtime and is never committed.
 
 ## What's next
 
-- Real track edges on the map, from OpenStreetMap and free aerial imagery
 - A Windows build, and sharing sessions with friends by file

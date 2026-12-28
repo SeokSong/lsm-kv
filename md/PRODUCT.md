@@ -125,7 +125,7 @@ What the driver wants to see: how much of the track width a car used, and how mu
 | Question | Source | Notes |
 |---|---|---|
 | Where a car was on a curb, grass, gravel | iRacing's `PlayerTrackSurfaceMaterial`, already in every `.ibt` (60 Hz) | Exact and free. The surface under the car as a whole, not per wheel: "on the curb", not "two wheels on". Not in F1 data |
-| How much of the track width was used | OpenStreetMap track edges (leaning this way) | Distance from the line to each edge. Needs OSM's coordinates fitted to iRacing's, the same shape fit as the F1 sector lines (TRACKS.md), so one fit could serve both |
+| How much of the track width was used | OpenStreetMap + free aerial imagery, by the track-edges crate (in the app since PR #41, [TRACK_EDGES.md](TRACK_EDGES.md)) | Distance from the line to each edge. Needs OSM's coordinates fitted to iRacing's, the same shape fit as the F1 sector lines (TRACKS.md), so one fit could serve both |
 
 Measured Dec 3 (`PlayerTrackSurfaceMaterial`, iRacing's `irsdk_TrkSurf` values):
 - Values seen: 1 / 4 asphalt, 5 concrete, 9 / 10 paint (the edge lines), 11-14 rumble strips (curbs), 24 gravel, 26 grasscrete
