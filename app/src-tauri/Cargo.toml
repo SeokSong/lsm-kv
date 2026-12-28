@@ -12,6 +12,8 @@ tauri-build = { version = "2", features = [] }
 app-core = { path = "../../crates/app-core" }
 lsm-kv = { path = "../../crates/lsm-kv" }
 racedata = { path = "../../crates/racedata" }
+# Options for the edge builds (app-core runs them)
+track-edges = { git = "https://github.com/SeokSong/track-edges", tag = "v0.1.0" }
 tauri = { version = "2", features = [] }
 # the .ibt file picker
 tauri-plugin-dialog = "2"

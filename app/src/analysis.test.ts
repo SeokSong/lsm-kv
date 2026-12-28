@@ -42,6 +42,7 @@ const comparison = (over: Partial<Comparison> = {}): Comparison => ({
   segments: [segment("S0", 0, 10), segment("T1", 10, 25), segment("S1", 25, 40)],
   line_distance: [0, 0.64, -1.2, 0, 0],
   corners: [],
+  map_origin: null,
   ...over,
 });
 

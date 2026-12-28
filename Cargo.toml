@@ -24,6 +24,8 @@ toml = "1.2.1"
 serde_json = "1.0.154"
 # OpenF1 fetch: small, blocking, no async runtime (md/OPENF1.md D1)
 ureq = "2.12.1"
+# the real track on the map: edges from OpenStreetMap + free aerial imagery (app-core's edges.rs)
+track-edges = { git = "https://github.com/SeokSong/track-edges", tag = "v0.1.0" }
 # dev
 crc32c = "0.6.9"
 criterion = "0.8.2"

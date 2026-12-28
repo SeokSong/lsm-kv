@@ -6,6 +6,8 @@ pub const F1_DRIVER: u8 = 0x04;
 pub const SIM_TELEMETRY: u8 = 0x05;
 pub const SIM_POSITION: u8 = 0x06;
 pub const SIM_SESSION: u8 = 0x07;
+// a track's measured edges (track-edges), app-core's edges module: | 0x08 | iRacing track id 4 | chunk |
+pub const TRACK_EDGES: u8 = 0x08;
 
 pub fn chunk_key(
     namespace: u8,

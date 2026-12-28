@@ -4,7 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   Comparison,
   Deleted,
+  Build,
   Download,
+  EdgesView,
   F1Driver,
   F1Session,
   F1Stored,
@@ -30,6 +32,10 @@ export const api = {
   downloads: () => invoke<Download[]>("downloads"),
   compare: (target: LapKey, comparison: LapKey) =>
     invoke<Comparison>("compare", { target, comparison }),
+  // starts the track's edge build if it has none yet
+  mapEdges: (target: LapKey, comparison: LapKey, origin: [number, number] | null) =>
+    invoke<EdgesView>("map_edges", { target, comparison, origin }),
+  edgeBuilds: () => invoke<Build[]>("edge_builds"),
   importIbt: (path: string) => invoke<Imported>("import_ibt", { path }),
   deleteSim: (session: number, driver: number) =>
     invoke<Deleted>("delete_sim", { session, driver }),

@@ -61,6 +61,8 @@ export interface Imported {
   track_name: string;
   car: string;
   laps: number;
+  // its edges are built next, on their own (EdgeBuilds)
+  track_id: number;
 }
 
 export interface Deleted {
@@ -137,4 +139,41 @@ export interface Comparison {
   segments: SegmentTime[];
   line_distance: number[] | null;
   corners: number[];
+  // [lat, lon] of the map's (0, 0): the first sim lap's first point. null: two F1 laps
+  map_origin: [number, number] | null;
+}
+
+// ---- track edges (crates/app-core/src/edges.rs) ----
+
+export type BuildState =
+  | { state: "building"; stage: "osm" | "imagery" | "measuring" | "done"; done: number; total: number }
+  | { state: "done"; measured: boolean }
+  | { state: "failed"; message: string };
+
+export type Build = { track_id: number } & BuildState;
+
+// [east, north] m from the map's origin, like MapLine's x / y
+export type MapPoint = [number, number];
+
+export interface MapKerb {
+  // left of the track, in the driving direction
+  left: boolean;
+  points: MapPoint[];
+  width_m: number;
+}
+
+// closed lines: the last point joins the first
+export interface MapEdges {
+  left: MapPoint[];
+  right: MapPoint[];
+  kerbs: MapKerb[];
+  // from imagery. false: no free imagery there, a default 12 m band
+  measured: boolean;
+  credit: string;
+}
+
+// the edges, or how far their build is
+export interface EdgesView {
+  edges: MapEdges | null;
+  build: BuildState | null;
 }

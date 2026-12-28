@@ -44,7 +44,7 @@ export function App() {
       const name = path.split(/[\\/]/).pop();
       try {
         const done = await api.importIbt(path);
-        lines.push(`Imported ${done.track_name}, ${done.car}: ${done.laps} laps`);
+        lines.push(`Imported ${done.track_name}, ${done.car}: ${done.laps} laps (its track edges build next)`);
       } catch (e) {
         lines.push(`${name}: ${errorText(e)}`);
       }
