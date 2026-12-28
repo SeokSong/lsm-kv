@@ -14,8 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # linux is the target platform, macos is the dev machine
-        os: [ubuntu-latest, macos-latest]
+        # linux is the target platform, macos is the dev machine.
+        # macos-15, not macos-latest: GitHub is short of Macs for macos-latest and jobs die
+        # after 15 min without ever getting a runner
+        os: [ubuntu-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
