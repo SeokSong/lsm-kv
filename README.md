@@ -5,7 +5,7 @@
 A log-structured merge-tree (LSM) key-value store written from scratch in Rust, and a desktop
 app built on it that compares sim racing laps (iRacing) against real Formula 1 laps (OpenF1).
 
-<!-- screenshot of the analysis screen: md/images/analysis.png -->
+![The analysis screen: a sim lap at Spa against an F1 lap, with the sector deltas, the track map and the speed, throttle, brake and gear traces](md/images/analysis.png)
 
 The store works the way LevelDB and RocksDB do. Writes go to a write-ahead log and an
 in-memory table. A background thread flushes them to sorted files on disk, and leveled
@@ -84,6 +84,14 @@ GitHub Actions ([md/BENCHMARKS.md](md/BENCHMARKS.md)).
   systems
 - Tauri 2 + React + TypeScript, with uPlot charts. A track map shows both cars, there's
   playback, and one cursor runs across every chart
+
+Replay of one sector: both cars move on the map while the cursor runs across every chart.
+
+![Replay of the T8-9 sector at Spa](md/images/replay.gif)
+
+| Home | Picking two laps | Getting an F1 driver |
+|---|---|---|
+| ![Home: one row per track and car](md/images/home.png) | ![The lap picker, target and comparison](md/images/picker-downloaded.png) | ![OpenF1 sessions and drivers at Spa](md/images/openf1-drivers.png) |
 
 The lap math was prototyped in Python first ([prototype/](prototype/)), then ported to Rust.
 A golden test checks the Rust results match the prototype's to 1e-9.
