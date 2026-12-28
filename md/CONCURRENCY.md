@@ -153,9 +153,13 @@ Every change to the Store's threading must follow these. A review that breaks on
    compaction thread waits for "L0 or a level too big"  woken by the flush thread, and by itself
 ```
 
-## The compaction thread (planned)
+## Compaction
 
-Designed Nov 16, built in PR 4d. Compaction itself (levels, merge, output splitting) is in [COMPACTION.md](COMPACTION.md).
+Built Dec 27 (PR 4c): `compact_once` / `compact_now`, run by whoever calls them. Its own thread comes in PR 4d. Compaction itself (levels, merge, output splitting) is in [COMPACTION.md](COMPACTION.md).
+
+- One compaction at a time: the compaction lock (`Inner::compaction`, it also holds the per-level pick cursor) is held for a whole `compact_once`. Taken before Manifest and State, never with WAL, nothing else takes it
+- Outputs are written with no lock held, so a `drop_ranges` or an ingest can run meanwhile. Both now do their checks while holding Manifest (WAL -> Manifest -> State), and compaction swaps under Manifest too. Right before its save, compaction checks under Manifest that every input is still listed and that nothing new in the output level overlaps its outputs. If not, it deletes its outputs and picks again (at most 3 times): a drop is never undone, an ingest never makes a level overlap
+- The swap holds Manifest through the State change, so nobody checks against a manifest that's ahead of the live lists
 
 - Its own thread, not the flush thread: a long compaction on the flush thread would block flushes, fill the frozen queue, and stall puts
 - Locks it takes: State (pick inputs, swap the SSTable lists) and Manifest (add outputs, remove inputs, save). Never WAL
@@ -168,7 +172,7 @@ Designed Nov 16, built in PR 4d. Compaction itself (levels, merge, output splitt
 | Swap the SSTable lists, `notify_all` | State |
 | Delete the input files | None. A get still reading one holds its `Arc`, and an unlinked open file stays readable on Linux and macOS |
 
-New rules, added when PR 4d is built:
+Rules for compaction (11 and 13 hold for `compact_once` today, 12 matters once 4d's thread exists):
 
 11. **The compaction thread never takes the WAL lock.** Same reason as rule 2: a put waiting for queue space holds WAL, so nothing it waits on may need WAL
 12. **Nobody waits for the compaction thread.** Puts and the flush thread never wait on it, so a slow compaction can't stall writes. If an L0 stall (too many L0 files) is added later, it's a wait on State like the queue wait, and gets rules 3, 6, 7

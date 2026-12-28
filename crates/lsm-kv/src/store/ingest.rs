@@ -13,14 +13,14 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, MutexGuard};
 
-use crate::manifest::{Manifest, SstMeta, sst_file_name};
+use crate::manifest::{BOTTOM_LEVEL, Manifest, SstMeta, sst_file_name};
 use crate::memtable::Memtable;
 use crate::sstable::{SstInfo, SstWriter};
 use crate::wal::{self, Op};
 
 use super::{
-    Inner, LiveSst, State, Store, StoreError, WalState, check_writable, lock, open_sstable,
-    remove_sstable_files,
+    Inner, LiveSst, State, Store, StoreError, WalState, check_writable, insert_sst, lock,
+    open_sstable, prefix, remove_sstable_files,
 };
 
 pub use super::error::IngestError;
@@ -110,13 +110,19 @@ impl Ingest<'_> {
         // open (and check the size of) every file before anything is listed. file I/O, no lock
         let mut ssts: Vec<Arc<LiveSst>> = Vec::with_capacity(self.written.len());
         for (file_number, info) in &self.written {
-            let meta: SstMeta = SstMeta::new(*file_number, info);
+            // the bottom level: commit refuses any overlap with existing data, and an ingest's
+            // own files never overlap each other, so L6 stays non-overlapping
+            let mut meta: SstMeta = SstMeta::new(*file_number, info);
+            meta.level = BOTTOM_LEVEL;
             ssts.push(Arc::new(open_sstable(&self.inner.dir, meta)?));
         }
 
         // held until the files are readable: no put can land in the ingest's key range between
-        // the overlap check and the install. lock order WAL -> Manifest -> State (rule 1)
+        // the overlap check and the install. Manifest too, from the check on: a compaction
+        // swaps its files under Manifest, so it can't change the levels between the check and
+        // the save. lock order WAL -> Manifest -> State (rule 1)
         let _wal: MutexGuard<'_, WalState> = lock(&self.inner.wal)?;
+        let mut manifest: MutexGuard<'_, Manifest> = lock(&self.inner.manifest)?;
         {
             let state: MutexGuard<'_, State> = lock(&self.inner.state)?;
             check_writable(&state)?;
@@ -126,7 +132,6 @@ impl Ingest<'_> {
         }
 
         {
-            let mut manifest: MutexGuard<'_, Manifest> = lock(&self.inner.manifest)?;
             let mut next: Manifest = manifest.clone();
             next.sstables
                 .extend(ssts.iter().map(|sst| sst.meta.clone()));
@@ -145,11 +150,10 @@ impl Ingest<'_> {
 
         let mut state: MutexGuard<'_, State> = lock(&self.inner.state)?;
         for sst in &ssts {
-            let position: usize = state
-                .sstables
-                .partition_point(|live| live.meta.max_seq > sst.meta.max_seq);
-            state.sstables.insert(position, sst.clone());
+            insert_sst(&mut state.levels, sst.clone());
         }
+        drop(state);
+        drop(manifest);
         self.inner.stats.ingests.fetch_add(1, Ordering::Relaxed);
         self.inner.state_changed.notify_all();
 
@@ -241,11 +245,6 @@ impl Drop for Ingest<'_> {
     }
 }
 
-// the first n bytes of a key, or the whole key if it's shorter
-fn prefix(key: &[u8], n: usize) -> &[u8] {
-    &key[..key.len().min(n)]
-}
-
 // does anything already in the store fall inside [first key, last key] of this file
 fn overlaps(state: &State, sst: &LiveSst) -> bool {
     let first: &[u8] = &sst.meta.first_key;
@@ -260,7 +259,7 @@ fn overlaps(state: &State, sst: &LiveSst) -> bool {
             .frozen
             .iter()
             .any(|slot| in_memtable(&slot.frozen.memtable))
-        || state.sstables.iter().any(|live| {
+        || state.levels.iter().flatten().any(|live| {
             live.meta.first_key.as_slice() <= last && first <= live.meta.last_key.as_slice()
         })
 }

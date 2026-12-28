@@ -19,6 +19,10 @@ pub enum ManifestCorruption {
     BadKeyRange(u64),
     // SSTable key longer than the 1-byte length allows (only on save)
     KeyTooLong(u64),
+    // SSTable level is 7 or greater
+    BadLevel(u64),
+    // 2 files in L1 or deeper share a key
+    LevelOverlap(u8),
 }
 
 #[derive(Debug)]

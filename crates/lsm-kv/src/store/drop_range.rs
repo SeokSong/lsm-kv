@@ -60,8 +60,11 @@ impl Store {
         }
 
         // held until the files are out of the live list: no put or ingest can land in the
-        // ranges between the checks and the install. lock order WAL -> Manifest -> State (rule 1)
+        // ranges between the checks and the install. Manifest too, from the checks on: a
+        // compaction swaps its files under Manifest, so the files picked here are still the
+        // live ones at the save. lock order WAL -> Manifest -> State (rule 1)
         let wal: MutexGuard<'_, WalState> = lock(&self.inner.wal)?;
+        let mut manifest: MutexGuard<'_, Manifest> = lock(&self.inner.manifest)?;
         let dropped: Vec<Arc<LiveSst>> = {
             let state: MutexGuard<'_, State> = lock(&self.inner.state)?;
             check_writable(&state)?;
@@ -69,7 +72,7 @@ impl Store {
                 return Err(DropError::Unflushed.into());
             }
             let mut dropped: Vec<Arc<LiveSst>> = Vec::new();
-            for live in &state.sstables {
+            for live in state.levels.iter().flatten() {
                 match place(&live.meta, ranges) {
                     Place::Inside => dropped.push(live.clone()),
                     Place::Outside => {}
@@ -87,7 +90,6 @@ impl Store {
         }
 
         {
-            let mut manifest: MutexGuard<'_, Manifest> = lock(&self.inner.manifest)?;
             let mut next: Manifest = manifest.clone();
             next.sstables.retain(|meta| !is_dropped(&dropped, meta));
             if let Err(error) = next.save(&self.inner.dir) {
@@ -105,11 +107,12 @@ impl Store {
 
         {
             let mut state: MutexGuard<'_, State> = lock(&self.inner.state)?;
-            state
-                .sstables
-                .retain(|live| !is_dropped(&dropped, &live.meta));
+            for files in state.levels.iter_mut() {
+                files.retain(|live| !is_dropped(&dropped, &live.meta));
+            }
             self.inner.state_changed.notify_all();
         }
+        drop(manifest);
         drop(wal);
         if last_step == DropStep::Install {
             return Ok(info);

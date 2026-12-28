@@ -39,10 +39,13 @@
 | `sstable.block_size_bytes` | 16,384 (16 KiB) | Soft target: a block is closed once it reaches this, a bigger value gets a block to itself |
 | `sstable.restart_interval` | 16 | Every Nth entry in a block stores its full key (prefix compression restart point) |
 | `sstable.bloom_bits_per_key` | 6 | Bloom filter bits per key, ~5-6% false positives. 10 is ~1%. 0 turns the filter off |
-| `sstable.target_file_bytes` | 33,554,432 (32 MiB) | Bulk load starts a new file once one reaches this many key + value bytes. Compaction will use it too |
-| `sstable.split_prefix_len` | 5 | Bulk load starts a new file whenever the first N key bytes change. 5 = namespace + session, so each session gets its own files. 0 turns it off |
+| `sstable.target_file_bytes` | 33,554,432 (32 MiB) | Bulk load and compaction start a new file once one reaches this many key + value bytes |
+| `sstable.split_prefix_len` | 5 | Bulk load and compaction start a new file whenever the first N key bytes change. 5 = namespace + session, so each session gets its own files. 0 turns it off |
 | `flush.max_attempts` | 3 | Tries per frozen memtable before the store is marked failed (reads keep working) |
 | `flush.retry_backoff_ms` | 100 | Wait before the 2nd try, doubles after each failure: 100, 200, 400 ms |
+| `compaction.l0_trigger` | 4 | L0 -> L1 once L0 has this many files |
+| `compaction.level1_bytes` | 335,544,320 (320 MiB) | L1's size target, 10 full-size files. A level over its target is compacted into the next |
+| `compaction.level_ratio` | 10 | Each level's target is this many times the one above: L2 3.2 GiB, L3 32 GiB, ... At least 2 |
 
 - Later: fsync policy (every write / group commit / periodic)
 

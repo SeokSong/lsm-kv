@@ -1,5 +1,6 @@
 use super::*;
 use crate::config::{Config, MemtableConfig, SstableConfig};
+use crate::manifest::BOTTOM_LEVEL;
 use crate::store::{Store, StoreError};
 use crate::wal::{SizeField, WalError};
 use std::fs;
@@ -490,4 +491,54 @@ fn failed_or_closed_store_refuses_an_ingest() {
     assert!(matches!(ingest.commit(), Err(StoreError::Closed)));
     assert_eq!(sst_files(dir.path()), 0);
     assert!(matches!(store.begin_ingest(), Err(StoreError::Closed)));
+}
+
+// ---- levels (PR 4c-1) ----
+
+#[test]
+fn ingested_files_go_to_the_bottom_level() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Store = Store::open(dir.path(), Config::default()).unwrap();
+    // telemetry and position of one session: two files
+    let mut keys: Vec<Vec<u8>> = session_keys(0x01, 9141, 2, 3);
+    keys.extend(session_keys(0x02, 9141, 2, 3));
+
+    let info: IngestInfo = ingest_keys(&store, &keys).unwrap();
+
+    assert_eq!(info.files, 2);
+    assert_eq!(store.level_counts(), vec![0, 0, 0, 0, 0, 0, 2]);
+    assert!(
+        manifest_of(&store)
+            .sstables
+            .iter()
+            .all(|sst| sst.level == BOTTOM_LEVEL)
+    );
+    assert_readable(&store, &keys);
+
+    // still there after a reopen
+    store.close().unwrap();
+    drop(store);
+    let store: Store = Store::open(dir.path(), Config::default()).unwrap();
+    assert_eq!(store.level_counts(), vec![0, 0, 0, 0, 0, 0, 2]);
+    assert_readable(&store, &keys);
+}
+
+#[test]
+fn ingests_of_different_sessions_sit_side_by_side_in_the_bottom_level() {
+    let dir: TempDir = TempDir::new().unwrap();
+    let store: Store = Store::open(dir.path(), Config::default()).unwrap();
+    // out of session order on purpose: L6 must still end up in key order
+    let sessions: [u32; 3] = [9141, 7953, 7779];
+    for session in sessions {
+        ingest_keys(&store, &session_keys(0x01, session, 2, 2)).unwrap();
+    }
+
+    assert_eq!(store.level_counts(), vec![0, 0, 0, 0, 0, 0, 3]);
+    for session in sessions {
+        assert_readable(&store, &session_keys(0x01, session, 2, 2));
+    }
+    // a reopen checks the manifest: no overlap in L6
+    store.close().unwrap();
+    drop(store);
+    Store::open(dir.path(), Config::default()).unwrap();
 }

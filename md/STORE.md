@@ -1,6 +1,6 @@
 # Store
 
-**Status:** PR 3a + 3b done: WAL segments, manifest, background flush to SSTables with retries and backpressure, get across every layer, crash recovery at each flush step, shareable across threads (`Arc<Store>`), close, scan (49 tests).
+**Status:** PR 3a + 3b done: WAL segments, manifest, background flush to SSTables with retries and backpressure, get across every layer, crash recovery at each flush step, shareable across threads (`Arc<Store>`), close, scan. Levels L0-L6 and leveled compaction (PR 4c, Dec 27): 291 lsm-kv tests.
 
 ## Purpose
 
@@ -68,11 +68,13 @@ Newest first, the first `Found` or `Deleted` wins:
 
 1. Active memtable, under the State lock (copy the value out, or clone the frozen + SSTable `Arc`s and unlock)
 2. Frozen memtables, newest first, no lock held
-3. SSTables, newest `max_seq` first, no lock held
-    - Skip a file when the key is outside its first / last key, no bloom filter check needed
-    - Otherwise bloom filter, index, one block read
+3. SSTables level by level, no lock held
+    - L0: every file whose first / last key hold the key, newest `max_seq` first (L0 files may overlap)
+    - L1-L6: at most one file per level can hold the key, found by binary search on last keys
+    - A file that holds the key: bloom filter, index, one block read
 
-- A tombstone stops the search: the key is deleted even if an older SSTable has a value
+- A tombstone stops the search: the key is deleted even if a deeper SSTable has a value
+- By level, not by `max_seq`: newer data for a key is always above older data, but a deep file can have a bigger `max_seq` than a file above it (a newer key compacted into it) and still hold an older version of this key. `get_goes_level_by_level_not_by_max_seq` acts it out
 - Never waits behind a put's fsync or a manifest save: gets only take the State lock, and only for memory work
 - Returns an owned `Vec<u8>`. Benchmarked: the allocation costs nothing measurable, see [BENCHMARKS.md](BENCHMARKS.md)
 
@@ -110,11 +112,12 @@ Newest first, the first `Found` or `Deleted` wins:
 - `get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, StoreError>`
 - `scan(&self, start: &[u8], end: &[u8]) -> Result<Vec<KeyValue>, StoreError>`: every live key in `[start, end)`, newest value, sorted. See [SCAN.md](SCAN.md)
 - `close(&self) -> Result<(), StoreError>`: stop writes, finish queued flushes, join the flush thread, return the flush error that failed the store. Safe to call twice. `Drop` calls it too (errors dropped)
-- `stats(&self) -> StoreStats { stalls, stall_time, flushes, failed_flush_attempts, ingests }`
+- `stats(&self) -> StoreStats { stalls, stall_time, flushes, failed_flush_attempts, ingests, compactions, trivial_moves, compaction_bytes_read, compaction_bytes_written }`
+- `compact_once(&self) -> Result<Option<CompactionInfo>, StoreError>` and `compact_now(&self) -> Result<Vec<CompactionInfo>, StoreError>`: see [COMPACTION.md](COMPACTION.md)
 - `begin_ingest(&self) -> Result<Ingest, StoreError>`, then `Ingest::put(key, value)` and `Ingest::commit() -> IngestInfo`: bulk load, see [BULK_LOAD.md](BULK_LOAD.md)
 - `drop_ranges(&self, ranges: &[(Vec<u8>, Vec<u8>)]) -> Result<DropInfo, StoreError>`: drops every SSTable whose keys all lie inside one range, one manifest save. How a session is deleted, see [DELETE.md](DELETE.md)
 - `last_seq(&self) -> u64`: seq of the newest write, 0 before the first one
-- `sstable_count(&self) -> usize`, `dir(&self) -> &Path`
+- `sstable_count(&self) -> usize`, `level_counts(&self) -> Vec<usize>` (files per level, L0 first, always 7 long), `dir(&self) -> &Path`
 - For tests only: open without a flush thread, swap by hand, run a flush up to any `FlushStep`, pause the flush thread, make the next N flushes fail
 
 ## Tests

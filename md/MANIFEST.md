@@ -36,18 +36,21 @@
 | CRC32 4B |
 
 one sst:
-| file_number 8B | file_size 8B | min_seq 8B | max_seq 8B |
+| file_number 8B | file_size 8B | min_seq 8B | max_seq 8B | level 1B |
 | first keyLen 1B | first key | last keyLen 1B | last key |
 ```
+
+- Version 2 (PR 4c-1, compaction): a level byte per SSTable, 0-6. Version 1 has no level byte, it still loads, every file at level 0. Saves always write version 2
 
 | Manifest | Size |
 |---|---|
 | Empty (new store) | 34 bytes |
 | Per WAL segment | 8 bytes |
-| Per SSTable (12-byte keys) | 58 bytes |
-| 1 segment + 10 SSTables | 622 bytes |
+| Per SSTable (12-byte keys) | 59 bytes |
+| 1 segment + 10 SSTables | 632 bytes |
 
-- Decode checks, in order: length, CRC, magic, version, every count and length stays inside the file, no bytes left over
+- Decode checks, in order: length, CRC, magic, version (1 or 2), every count and length stays inside the file, no bytes left over
+- Save and decode both check the levels: a level past L6 is `BadLevel`, two files in one level L1-L6 that share a key are `LevelOverlap` (L0 files may overlap)
 - Then the same checks save runs, so a manifest that could never have been written is caught too:
     - every file number listed once (WAL segments and SSTables share the counter)
     - every file number < next_file_number
@@ -101,11 +104,12 @@ one sst:
 - `encode(&Manifest) -> Result<Vec<u8>, ManifestCorruption>`, `decode(&[u8]) -> Result<Manifest, ManifestCorruption>`
 - `wal_file_name(n)`, `sst_file_name(n)`, `parse_file_name(name) -> Option<FileKind>`, `obsolete_files(dir, &manifest)`
 - `ManifestError { Io, Corruption(reason), Invalid(reason) }`
-    - `ManifestCorruption`: `TooShort`, `Crc`, `BadMagic`, `UnsupportedVersion`, `Truncated`, `TrailingBytes`, `DuplicateFileNumber`, `FileNumberNotAllocated`, `BadSeqRange`, `BadKeyRange`, `KeyTooLong`
+    - `ManifestCorruption`: `TooShort`, `Crc`, `BadMagic`, `UnsupportedVersion`, `Truncated`, `TrailingBytes`, `DuplicateFileNumber`, `FileNumberNotAllocated`, `BadSeqRange`, `BadKeyRange`, `KeyTooLong`, `BadLevel`, `LevelOverlap`
 
 ## Tests
 
-- Codec (`crates/lsm-kv/src/manifest/codec/tests.rs`): 15 tests
+- Codec (`crates/lsm-kv/src/manifest/codec/tests.rs`): 23 tests
+    - Levels: version 1 loads at L0, every level round trips, level past the bottom refused, L0 may overlap, a deeper level may not (touching at one key counts), side by side is fine, the same range in two levels is fine, decode checks overlap too
     - Round trip, empty manifest is 34 bytes, layout byte for byte
     - Bit flips fail the CRC, every truncation is an error not a panic
     - Bad magic, unsupported version, count past the end, trailing bytes
@@ -123,7 +127,7 @@ one sst:
 ## Open questions
 
 - No manifest but `.sst` files in the directory (someone deleted `MANIFEST`): done in PR 3a, open fails with `MissingManifest` and deletes nothing
-- Compaction (week 4) may need a level or tier per SSTable. The version field leaves room for it
+- Compaction needed a level per SSTable: done in PR 4c-1, format version 2
 
 ## See also
 

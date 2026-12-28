@@ -8,6 +8,7 @@ fn sst_meta(file_number: u64) -> SstMeta {
         file_size: 100,
         min_seq: 1,
         max_seq: 1,
+        level: 0,
         first_key: vec![0x01],
         last_key: vec![0x01],
     }

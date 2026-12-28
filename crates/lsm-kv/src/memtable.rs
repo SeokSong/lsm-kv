@@ -23,6 +23,9 @@ pub struct Memtable {
     // newest write in this memtable. reads order memtables and SSTables by this, not by
     // when they were flushed
     max_seq: Option<u64>,
+    // oldest write in this memtable: seqs only grow, so it's the first one. compaction keeps
+    // L0 files newer than a waiting memtable's oldest write in L0 (rule 13)
+    min_seq: Option<u64>,
 }
 
 impl Memtable {
@@ -80,6 +83,11 @@ impl Memtable {
         self.max_seq
     }
 
+    // lowest seq written to this memtable, None while it's empty
+    pub fn min_seq(&self) -> Option<u64> {
+        self.min_seq
+    }
+
     // key + value bytes, compared against the flush threshold
     pub fn approximate_size(&self) -> usize {
         self.size
@@ -101,6 +109,7 @@ impl Memtable {
             self.max_seq
         );
         self.max_seq = Some(seq);
+        self.min_seq.get_or_insert(seq);
 
         let key_len: usize = key.len();
         let new_value_len: usize = value_len(&op);
