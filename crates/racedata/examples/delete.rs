@@ -55,7 +55,7 @@ fn open_existing(dir: &Path) -> Store {
 }
 
 // sim:
-//   sim 1794869519 123456: Circuit de Spa-Francorchamps, Mercedes-AMG W13 E Performance, 3 laps
+//   sim 1700000000 123456: Circuit de Spa-Francorchamps, Mercedes-AMG W13 E Performance, 3 laps
 // F1 (a session goes whole, with every driver):
 //   f1 9135: Qualifying, Spa-Francorchamps 2023: VER, LEC
 fn list(store: &Store) {

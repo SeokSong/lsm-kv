@@ -186,7 +186,7 @@ This also gives us flexability as if we want to construct everything from T1 to 
     01 | 00 2C FD DC | 00 05 | 00 0C | 03 | 00 05
     01 | 00 2C FD DC | 00 05 | 00 0C | 03 | 00 06
 
-- Sim example: the W13 Spa file (session started 2026-11-16 22:51:59 UTC = 1794869519), driver 123456, lap 2, sector 3, chunk 0
+- Sim example: the W13 Spa file (a made-up session id, 1700000000), driver 123456, lap 2, sector 3, chunk 0
     05 | 6A FB 89 0F | 00 01 E2 40 | 00 02 | 03 | 00 00
 
 ### Value format (column chunks), decided Nov 16

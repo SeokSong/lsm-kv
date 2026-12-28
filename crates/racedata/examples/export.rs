@@ -59,7 +59,7 @@ fn open_existing(dir: &Path) -> Store {
 }
 
 // sim:
-// session 1794869519: Circuit de Spa-Francorchamps, Mercedes-AMG W13 E Performance
+// session 1700000000: Circuit de Spa-Francorchamps, Mercedes-AMG W13 E Performance
 //   lap 1: 165.172 s
 // F1:
 // session 9135 (Qualifying), driver 1: Max VERSTAPPEN, Red Bull Racing
