@@ -381,7 +381,7 @@ footer_size = index offset +  len, bloom offset + len, format version, magic num
 - Durable when put / delete returns: WAL append + fsync first
 - Every file is written as tmp, fsync, rename, fsync dir. A crash never leaves a half-written file under a real name
 - The manifest is the truth: files it doesn't list are deleted at open, listed files that are missing or the wrong size fail open
-- Tested at every flush step and for bulk load before commit. Real `kill -9` tests in week 5. See [RECOVERY.md](RECOVERY.md)
+- Tested at every flush step and for bulk load before commit. `kill -9` tests and a property test since Dec 28. See [RECOVERY.md](RECOVERY.md)
 
 ## 9. Flush and compaction policy
 - Flush: when the next put would push the memtable over 32 MiB, one frozen memtable waiting at a time (puts wait when the queue is full). [FLUSH.md](FLUSH.md)
