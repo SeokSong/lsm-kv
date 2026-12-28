@@ -147,6 +147,9 @@ impl Run {
 fn config() -> Config {
     let mut config: Config = Config::default();
     config.memtable.flush_threshold_bytes = MEMTABLE_BYTES;
+    // compaction only at compact_now, the way the numbers in md/COMPACTION.md were measured.
+    // with the thread it may compact in between, and the totals depend on timing
+    config.compaction.auto = false;
     config
 }
 

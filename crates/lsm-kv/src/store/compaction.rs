@@ -7,7 +7,8 @@
 //
 // LevelDB style: L0 -> L1 once L0 has l0_trigger files, L(n) -> L(n+1) once a level is over
 // its size target. one compaction at a time (the compaction lock). never takes the WAL lock
-// (rule 11), nobody waits for it (rule 12)
+// (rule 11), nobody waits for it (rule 12). with compaction.auto (the default) the
+// compaction thread runs compact_once whenever a level needs it
 //
 // one compaction, in steps (CompactStep):
 // 1. write the outputs (tmp, fsync, rename, fsync dir) and open them, no lock held.
@@ -21,6 +22,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, MutexGuard};
+use std::time::{Duration, Instant};
 
 use crate::config::CompactionConfig;
 use crate::manifest::{BOTTOM_LEVEL, LEVELS, Manifest, SstMeta, sst_file_name};
@@ -106,26 +108,132 @@ impl Store {
         &self,
         last_step: CompactStep,
     ) -> Result<Option<CompactionInfo>, StoreError> {
-        let mut cursor: MutexGuard<'_, Cursor> = lock(&self.inner.compaction)?;
+        self.inner.compact_once_until(last_step)
+    }
+}
+
+impl Inner {
+    fn compact_once_until(
+        &self,
+        last_step: CompactStep,
+    ) -> Result<Option<CompactionInfo>, StoreError> {
+        let mut cursor: MutexGuard<'_, Cursor> = lock(&self.compaction)?;
         // a conflict needs a drop or an ingest in the few ms the outputs take to write, so a
         // fresh pick almost always works. bounded anyway: a pick that keeps conflicting with the
         // files as they are is a bug, and spinning on it would hold the compaction lock forever
         for _ in 0..MAX_PICKS {
             let plan: Option<Plan> = {
-                let state: MutexGuard<'_, State> = lock(&self.inner.state)?;
+                let state: MutexGuard<'_, State> = lock(&self.state)?;
                 check_writable(&state)?;
-                pick(&state, &self.inner.config.compaction, &mut cursor)
+                pick(&state, &self.config.compaction, &mut cursor)
             };
             let Some(plan) = plan else {
                 return Ok(None);
             };
             // None: a drop or an ingest changed the files while the outputs were written.
             // nothing was listed, pick again from the files as they are now
-            if let Some(info) = self.inner.run_compaction(&plan, last_step)? {
+            if let Some(info) = self.run_compaction(&plan, last_step)? {
                 return Ok(Some(info));
             }
         }
         Ok(None)
+    }
+
+    // the compaction thread: compacts while a level needs it, sleeps on the State condvar
+    // otherwise. the flush thread wakes it (a new L0 file), close stops it after the
+    // compaction it's in. a failed compaction changes nothing: tried again after a backoff,
+    // after max_attempts failures in a row not before the next flush. never takes the WAL
+    // lock (rule 11), nobody waits for it (rule 12)
+    pub(super) fn compaction_loop(&self) {
+        let config: &CompactionConfig = &self.config.compaction;
+        let mut failures: u32 = 0;
+        // paused after too many failures: the flush count then, a later flush resumes it
+        let mut paused_at: Option<u64> = None;
+        // the last try found nothing to do: wait for something to change before the next
+        let mut idle: bool = false;
+        loop {
+            if !self.wait_for_compaction_work(&mut paused_at, idle) {
+                return;
+            }
+            match self.compact_once_until(CompactStep::DeleteInputs) {
+                Ok(Some(_)) => {
+                    failures = 0;
+                    idle = false;
+                }
+                // nothing to do, or the picks kept conflicting with a drop or an ingest
+                Ok(None) => idle = true,
+                // the store failed or is closing
+                Err(StoreError::Failed | StoreError::Closed) => return,
+                Err(_) => {
+                    self.stats
+                        .failed_compaction_attempts
+                        .fetch_add(1, Ordering::Relaxed);
+                    failures += 1;
+                    if failures >= config.max_attempts {
+                        failures = 0;
+                        paused_at = Some(self.stats.flushes.load(Ordering::SeqCst));
+                    } else {
+                        // 100, 200 ms with the default config
+                        let backoff: Duration = Duration::from_millis(
+                            config
+                                .retry_backoff_ms
+                                .saturating_mul(1 << (failures - 1).min(16)),
+                        );
+                        if !self.sleep_unless_closing(backoff) {
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // sleeps until a level needs compacting (and the thread isn't paused). after an idle try,
+    // only once something changed. false: stop, the store failed or is closing
+    fn wait_for_compaction_work(&self, paused_at: &mut Option<u64>, idle: bool) -> bool {
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        let mut woken: bool = !idle;
+        loop {
+            if state.failed || state.closing {
+                return false;
+            }
+            // flushes is counted under State, so this can't miss the flush that resumes it
+            if paused_at.is_some_and(|at| self.stats.flushes.load(Ordering::SeqCst) > at) {
+                *paused_at = None;
+            }
+            if woken && paused_at.is_none() && pick_level(&state, &self.config.compaction).is_some()
+            {
+                return true;
+            }
+            state = match self.state_changed.wait(state) {
+                Ok(state) => state,
+                Err(_) => return false,
+            };
+            woken = true;
+        }
+    }
+
+    // false if the store failed or started closing meanwhile
+    fn sleep_unless_closing(&self, duration: Duration) -> bool {
+        let until: Instant = Instant::now() + duration;
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        loop {
+            if state.failed || state.closing {
+                return false;
+            }
+            let now: Instant = Instant::now();
+            if now >= until {
+                return true;
+            }
+            state = match self.state_changed.wait_timeout(state, until - now) {
+                Ok((state, _)) => state,
+                Err(_) => return false,
+            };
+        }
     }
 }
 
@@ -345,7 +453,7 @@ impl Plan {
 
 // the level that needs it most, or None. L0 scores its file count against l0_trigger,
 // L1..L5 their bytes against their size target. L6 is the bottom, never compacted
-fn pick(state: &State, config: &CompactionConfig, cursor: &mut Cursor) -> Option<Plan> {
+fn pick_level(state: &State, config: &CompactionConfig) -> Option<usize> {
     let mut best: Option<(f64, usize)> = None;
 
     let l0_score: f64 = state.levels[0].len() as f64 / config.l0_trigger as f64;
@@ -365,8 +473,12 @@ fn pick(state: &State, config: &CompactionConfig, cursor: &mut Cursor) -> Option
             best = Some((score, level));
         }
     }
+    best.map(|(_, level)| level)
+}
 
-    let (_, from) = best?;
+// what to compact from the level that needs it most, or None
+fn pick(state: &State, config: &CompactionConfig, cursor: &mut Cursor) -> Option<Plan> {
+    let from: usize = pick_level(state, config)?;
     let sources: Vec<Arc<LiveSst>> = if from == 0 {
         movable_l0(state)
     } else {

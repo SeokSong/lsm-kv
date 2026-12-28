@@ -42,12 +42,14 @@ pub struct KeyValue {
 // the lock design and the rules that keep it deadlock free are in md/CONCURRENCY.md
 pub struct Store {
     inner: Arc<Inner>,
-    // only close touches this. None once the thread has been joined (or never started in tests)
+    // only close touches these. None once the thread has been joined (or never started: tests,
+    // or compaction.auto off)
     flush_thread: Mutex<Option<JoinHandle<()>>>,
+    compaction_thread: Mutex<Option<JoinHandle<()>>>,
 }
 
-// everything the flush thread shares with the store. the thread holds an Arc of this,
-// not of Store, so dropping the last Arc<Store> still runs close and stops it
+// everything the flush and compaction threads share with the store. they hold an Arc of
+// this, not of Store, so dropping the last Arc<Store> still runs close and stops them
 struct Inner {
     dir: PathBuf,
     config: Config,
@@ -58,7 +60,7 @@ struct Inner {
     // held for a whole compaction, so there's only ever one. taken before Manifest and State,
     // never with WAL (rule 11)
     compaction: Mutex<compaction::Cursor>,
-    // notified whenever the frozen queue, failed, or closing changes
+    // notified whenever the frozen queue, the levels after a flush, failed, or closing changes
     state_changed: Condvar,
     stats: Stats,
     #[cfg(test)]
@@ -140,6 +142,7 @@ struct Stats {
     trivial_moves: AtomicU64,
     compaction_bytes_read: AtomicU64,
     compaction_bytes_written: AtomicU64,
+    failed_compaction_attempts: AtomicU64,
 }
 
 // counters for benchmarks: how often puts waited on a full frozen queue, and for how long
@@ -163,6 +166,8 @@ pub struct StoreStats {
     // (WAL + flushed + compaction_bytes_written) / user bytes
     pub compaction_bytes_read: u64,
     pub compaction_bytes_written: u64,
+    // background compactions that failed. each changed nothing, the inputs are still live
+    pub failed_compaction_attempts: u64,
 }
 
 impl Store {
@@ -172,16 +177,12 @@ impl Store {
     // 3. open every listed SSTable
     // 4. replay every listed WAL segment. older ones are flushed now, the newest
     //    becomes the active memtable and keeps getting appends
-    // 5. start the flush thread
+    // 5. start the flush thread, and the compaction thread if compaction.auto
     pub fn open(dir: &Path, config: Config) -> Result<Store, StoreError> {
         Store::open_with(dir, config, true)
     }
 
-    fn open_with(
-        dir: &Path,
-        config: Config,
-        start_flush_thread: bool,
-    ) -> Result<Store, StoreError> {
+    fn open_with(dir: &Path, config: Config, start_threads: bool) -> Result<Store, StoreError> {
         if !dir.exists() {
             fs::create_dir_all(dir)?;
             // the new directory only survives a crash once its parent's entry is on disk too
@@ -272,7 +273,7 @@ impl Store {
                 .map_err(|failure| failure.error)?;
         }
 
-        let flush_thread: Option<JoinHandle<()>> = if start_flush_thread {
+        let flush_thread: Option<JoinHandle<()>> = if start_threads {
             let thread_inner: Arc<Inner> = inner.clone();
             Some(
                 thread::Builder::new()
@@ -282,10 +283,23 @@ impl Store {
         } else {
             None
         };
+        // the store as it is: a store left with L0 full compacts right away
+        let compaction_thread: Option<JoinHandle<()>> =
+            if start_threads && inner.config.compaction.auto {
+                let thread_inner: Arc<Inner> = inner.clone();
+                Some(
+                    thread::Builder::new()
+                        .name("lsm-compaction".to_string())
+                        .spawn(move || thread_inner.compaction_loop())?,
+                )
+            } else {
+                None
+            };
 
         Ok(Store {
             inner,
             flush_thread: Mutex::new(flush_thread),
+            compaction_thread: Mutex::new(compaction_thread),
         })
     }
 
@@ -401,23 +415,25 @@ impl Store {
         Ok(results)
     }
 
-    // stops taking writes, waits for the queued flushes, stops the flush thread.
-    // returns the flush error that failed the store, if any. the active memtable isn't
-    // flushed: it's in the WAL already. safe to call more than once
+    // stops taking writes, waits for the queued flushes and the compaction that's running (if
+    // any), stops both threads. returns the flush error that failed the store, if any. the
+    // active memtable isn't flushed: it's in the WAL already. safe to call more than once
     pub fn close(&self) -> Result<(), StoreError> {
         {
             let mut state: MutexGuard<'_, State> = lock(&self.inner.state)?;
             state.closing = true;
-            // wakes the flush thread and any put waiting for queue space (rule 7)
+            // wakes both threads and any put waiting for queue space (rule 7)
             self.inner.state_changed.notify_all();
         }
 
-        // joined with no lock held, the flush thread needs State to finish (rule 9)
-        let handle: Option<JoinHandle<()>> = lock(&self.flush_thread)?.take();
-        if let Some(handle) = handle
-            && handle.join().is_err()
-        {
-            // the flush thread panicked
+        // joined with no lock held, both threads need State to finish (rule 9)
+        let flush: Option<JoinHandle<()>> = lock(&self.flush_thread)?.take();
+        let compaction: Option<JoinHandle<()>> = lock(&self.compaction_thread)?.take();
+        let mut panicked: bool = false;
+        for handle in [flush, compaction].into_iter().flatten() {
+            panicked |= handle.join().is_err();
+        }
+        if panicked {
             return Err(StoreError::Failed);
         }
 
@@ -467,6 +483,7 @@ impl Store {
             trivial_moves: stats.trivial_moves.load(Ordering::Relaxed),
             compaction_bytes_read: stats.compaction_bytes_read.load(Ordering::Relaxed),
             compaction_bytes_written: stats.compaction_bytes_written.load(Ordering::Relaxed),
+            failed_compaction_attempts: stats.failed_compaction_attempts.load(Ordering::Relaxed),
         }
     }
 

@@ -1,5 +1,5 @@
 use super::*;
-use crate::config::{FlushConfig, MemtableConfig};
+use crate::config::{CompactionConfig, FlushConfig, MemtableConfig};
 use crate::manifest::{LEVELS, MANIFEST_FILE_NAME};
 use crate::merge::MergeError;
 use crate::wal::{CorruptionReason, SizeField, WalError, encode};
@@ -31,6 +31,11 @@ fn small_config(flush_threshold_bytes: usize) -> Config {
         flush: FlushConfig {
             max_attempts: 3,
             retry_backoff_ms: 1,
+        },
+        // these tests count the files flushes make: no compaction thread moving them
+        compaction: CompactionConfig {
+            auto: false,
+            ..CompactionConfig::default()
         },
         ..Config::default()
     }
@@ -1368,7 +1373,10 @@ fn open_with_levels(dir: &Path, planned: Vec<PlannedSst>) -> Store {
         manifest.sstables.push(meta);
     }
     manifest.save(dir).unwrap();
-    Store::open(dir, Config::default()).unwrap()
+    // the levels stay as planned: no compaction thread
+    let mut config: Config = Config::default();
+    config.compaction.auto = false;
+    Store::open(dir, config).unwrap()
 }
 
 #[test]

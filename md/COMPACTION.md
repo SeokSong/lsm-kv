@@ -1,6 +1,6 @@
 # Compaction
 
-**Status:** Built Dec 27. PR 4c-1: levels L0-L6, manifest version 2, get by level. PR 4c-2: `compact_once` / `compact_now` (picking, trivial move, merge, output split by session and size, tombstone rule, crash-safe swap). Merge iterator PR 4b ([MERGE.md](MERGE.md)), bulk load PR 4e. Still to come: PR 4d, compaction on its own thread (today it runs when called).
+**Status:** Built Dec 27. PR 4c-1: levels L0-L6, manifest version 2, get by level. PR 4c-2: `compact_once` / `compact_now` (picking, trivial move, merge, output split by session and size, tombstone rule, crash-safe swap). Merge iterator PR 4b ([MERGE.md](MERGE.md)), bulk load PR 4e. PR 4d (Dec 28): the compaction thread, compacting in the background whenever a level needs it (`compaction.auto`, on by default).
 
 ## Purpose
 
@@ -129,7 +129,7 @@ Measured Dec 27: the 2023 Belgian GP race from OpenF1 (session_key 9141), every 
 
 ## Interface
 
-- `Store::compact_once() -> Result<Option<CompactionInfo>, StoreError>`: one compaction, `None` when no level needs one. 4d's thread will call this
+- `Store::compact_once() -> Result<Option<CompactionInfo>, StoreError>`: one compaction, `None` when no level needs one. The compaction thread calls this
 - `Store::compact_now() -> Result<Vec<CompactionInfo>, StoreError>`: compacts until no level needs it
 - `CompactionInfo { from_level, to_level, trivial_move, input_files, output_files, bytes_read, bytes_written, tombstones_dropped }`
 - `Store::level_counts() -> Vec<usize>`: files per level, L0 first

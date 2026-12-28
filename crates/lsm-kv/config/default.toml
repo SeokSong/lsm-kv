@@ -33,3 +33,11 @@ l0_trigger = 4
 level1_bytes = 335_544_320
 # each level's target is this many times the one above: L2 3.2 GiB, L3 32 GiB, ...
 level_ratio = 10
+# compact on a background thread whenever a level needs it. false: only compact_once /
+# compact_now compact
+auto = true
+# failed background compactions in a row before the thread pauses until the next flush.
+# a failed compaction changes nothing, the store keeps working
+max_attempts = 3
+# wait before the 2nd try, doubles after each failure: 100, 200 ms
+retry_backoff_ms = 100

@@ -99,7 +99,7 @@ Cargo workspace, three crates (split Nov 18, app-core Dec 16), plus the app:
 | Bulk load | Loads a finished session straight into SSTables, one seq, all or nothing, refuses overlaps | Done (PR 4e): 19 tests, ~25x faster than puts in the container | [BULK_LOAD.md](BULK_LOAD.md) |
 | Delete session | Drops a whole session's files from the manifest, no tombstones. F1 deletes the whole session, every driver | Done (Dec 16): `Store::drop_ranges` (26 tests), `racedata::delete` (14 tests), delete command with a confirmation | [DELETE.md](DELETE.md) |
 | Merge iterator | Reads memtables + SSTables as one sorted stream, newest seq per key, checks its inputs are sorted | Done (PR 4b): heap merge, data contract checks, benchmark (11 tests) | [MERGE.md](MERGE.md) |
-| Compaction | Merges SSTables down 7 levels, keeps the newest version of each key, drops tombstones nothing older sits under | Done (Dec 27, PR 4c): levels + manifest v2, get by level, `compact_once` / `compact_now`, trivial moves, output split by namespace + session, crash safe (51 tests). Own thread in PR 4d | [COMPACTION.md](COMPACTION.md) |
+| Compaction | Merges SSTables down 7 levels, keeps the newest version of each key, drops tombstones nothing older sits under | Done (Dec 27, PR 4c): levels + manifest v2, get by level, `compact_once` / `compact_now`, trivial moves, output split by namespace + session, crash safe. Own thread (PR 4d, Dec 28): compacts in the background whenever a level needs it | [COMPACTION.md](COMPACTION.md) |
 | Manifest | List of live SSTables and the current WAL, the source of truth on startup | Done: whole-file rewrite with CRC, tmp + rename, file naming, obsolete files (29 tests). Used by the Store | [MANIFEST.md](MANIFEST.md) |
 | Concurrency | Lock design for the background flush: three locks, lock order, 10 rules to avoid deadlock | Done: built and tested, deadlock test checked to fail when a rule is broken | [CONCURRENCY.md](CONCURRENCY.md) |
 | Crash recovery | Rebuilds state on startup from the manifest + WAL replay | Done for 3a: manifest, cleanup, SSTables, segment replay, tested at every flush step. kill -9 tests in week 5 | [RECOVERY.md](RECOVERY.md) |
@@ -143,11 +143,11 @@ Cargo workspace, three crates (split Nov 18, app-core Dec 16), plus the app:
     - Lap math in Rust (`racedata::compare`): the prototype's math plus VRS's segments, line distance and turn radius, matching the prototype to 1e-9 (golden test)
     - The app, LSM-KV (Tauri + React): home, sessions, lap picker, .ibt import, OpenF1 downloads in the background while you pick
     - The analysis screen (VRS screen 4): segment bar with zoom, map with both lines and cars, inputs, uPlot charts with one cursor, playback, switch laps in place. My W13 lap against Verstappen's pole lap in the app: the first demo
-    - 673 unit tests (292 store, 348 racedata, 33 app-core) + 29 UI tests + 37 Python tests for the prototype, CI on Linux and macOS
+    - 683 unit tests (302 store, 348 racedata, 33 app-core) + 29 UI tests + 37 Python tests for the prototype, CI on Linux and macOS
     - Benchmarks on Mac: crc32fast is 3-4x faster than crc32c, fsync is ~99.9% of a put (~3 ms, ~350 appends/s), memtable get allocation costs nothing measurable (copy ~0.2 us per 2 KB), a full 32 MiB SSTable flush takes ~40 ms, bloom makes missing-key gets ~9x faster
 - Next ([ROADMAP.md](ROADMAP.md))
     - Real track edges on the map: the track-edges crate (v0.1.0) into app-core, tile cache store
-    - Later: compaction's thread (4d), export, Windows support
+    - Later: export, Windows support
 
 ## Milestones
 
@@ -159,7 +159,7 @@ Revised 2026-11-13: background flush pulls WAL segments and the manifest into we
 | 1 | Nov 10-16 | WAL + replay, memtable, store (open / put / delete / get) | Done |
 | 2 | Nov 17-23 | SSTable writer + reader: data blocks, index, footer, block CRC, point lookup, bloom filters | Done (Nov 13) |
 | 3 | Nov 24-30 | Sequence numbers, minimal manifest, background flush, frozen memtable queue, WAL segments, read path across memtables + SSTables, Store shareable across threads | Done (Nov 13) |
-| 4 | Dec 1-7 | Compaction (leveled), merge iterator, atomic swap through the manifest, dropping tombstones, bulk load | Done: benchmarks, design, merge iterator, bulk load (Nov 16), leveled compaction (Dec 27). Its thread is PR 4d |
+| 4 | Dec 1-7 | Compaction (leveled), merge iterator, atomic swap through the manifest, dropping tombstones, bulk load | Done: benchmarks, design, merge iterator, bulk load (Nov 16), leveled compaction (Dec 27), its thread (Dec 28, PR 4d) |
 | 5 | Dec 8-14 | Scan (on the merge iterator from 4b), crash tests (kill -9), property tests, recovery cleanup | Scan done early (Nov 22) |
 | 6 | Dec 15-21 | Ingest (FastF1 -> Parquet -> keys / values), benchmarks on Linux, group commit, RocksDB / sled comparison, README | |
 

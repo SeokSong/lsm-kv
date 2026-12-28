@@ -87,6 +87,14 @@ pub struct CompactionConfig {
     pub level1_bytes: u64,
     // each level's target is this many times the one above (L2 = 10 x L1)
     pub level_ratio: u64,
+    // compact on a background thread whenever a level needs it. off: only compact_once /
+    // compact_now compact
+    pub auto: bool,
+    // failed background compactions in a row before the thread pauses until the next flush.
+    // a failed compaction changes nothing, the store keeps working
+    pub max_attempts: u32,
+    // wait before the 2nd try, doubles after each failure
+    pub retry_backoff_ms: u64,
 }
 
 impl Default for CompactionConfig {
@@ -96,6 +104,9 @@ impl Default for CompactionConfig {
             // 10 full-size files
             level1_bytes: 10 * 32 * 1024 * 1024,
             level_ratio: 10,
+            auto: true,
+            max_attempts: 3,
+            retry_backoff_ms: 100,
         }
     }
 }
@@ -185,6 +196,13 @@ impl Config {
             return Err(ConfigError::Invalid {
                 field: "compaction.level_ratio",
                 reason: "must be at least 2",
+            });
+        }
+        // 0 tries would pause the compaction thread before it ever compacted
+        if self.compaction.max_attempts == 0 {
+            return Err(ConfigError::Invalid {
+                field: "compaction.max_attempts",
+                reason: "must be at least 1",
             });
         }
         // 0 tries would mark the store failed before a flush ever ran
