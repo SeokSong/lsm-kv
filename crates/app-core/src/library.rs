@@ -84,6 +84,8 @@ pub struct F1Stored {
 pub struct Imported {
     pub session_id: u32,
     pub driver_id: u32,
+    // iRacing's track id: the app builds the track's edges for it next
+    pub track_id: u32,
     pub track_name: String,
     pub car: String,
     pub laps: usize,
@@ -272,6 +274,7 @@ pub fn import_ibt(store: &Store, path: &Path) -> Result<Imported, AppError> {
     Ok(Imported {
         session_id: summary.session_id,
         driver_id: summary.driver_id,
+        track_id: session.track_id,
         track_name: session.track_display_name,
         car: session.car,
         laps: summary.laps,

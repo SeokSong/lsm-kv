@@ -140,6 +140,42 @@ fn an_f1_target_is_fitted_onto_a_sim_comparison() {
     assert_eq!(result.target.map.as_ref().unwrap().frame, MapFrame::LatLon);
 }
 
+#[test]
+fn the_map_origin_is_the_first_sim_point() {
+    // the app puts the track's edges on the map with it: a point there is (0, 0)
+    let sim: LapInput = input(Source::Sim, 1, constant(50.0, 60.0, 0.5));
+    let lat0: f64 = sim
+        .data
+        .position
+        .iter()
+        .find(|s| s.name == "lat")
+        .unwrap()
+        .values[0];
+    let lon0: f64 = sim
+        .data
+        .position
+        .iter()
+        .find(|s| s.name == "lon")
+        .unwrap()
+        .values[0];
+    for result in [
+        compare(&sim, &f1_with_map(21, 1000.0)).unwrap(),
+        compare(&f1_with_map(21, 1000.0), &sim).unwrap(),
+    ] {
+        let [lat, lon] = result.map_origin.unwrap();
+        assert!(close(lat, lat0, 1e-12) && close(lon, lon0, 1e-12));
+    }
+    let result: Comparison = compare(&sim, &f1_with_map(21, 1000.0)).unwrap();
+    let map: &MapLine = result.target.map.as_ref().unwrap();
+    assert_eq!((map.x[0], map.y[0]), (0.0, 0.0));
+}
+
+#[test]
+fn two_f1_laps_have_no_map_origin() {
+    let result: Comparison = compare(&f1_with_map(21, 1000.0), &f1_with_map(22, 1000.0)).unwrap();
+    assert_eq!(result.map_origin, None);
+}
+
 // a lopsided loop (no symmetry for the fit to hide a slide in), as a point at each lap fraction:
 // meters east / north
 fn on_loop(pct: f64) -> (f64, f64) {

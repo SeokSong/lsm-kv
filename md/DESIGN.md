@@ -158,6 +158,9 @@ get / scan ◄── active memtable, frozen memtables, SSTables (newest max_seq
         - 0x07 sim session metadata
             - session_id: 4 bytes
             - driver_id: 4 bytes
+        - 0x08 track edges (added Dec 28, [TRACK_EDGES.md](TRACK_EDGES.md))
+            - iRacing track id: 4 bytes
+            - chunk: 1 byte
 
 | Field | Real F1 (0x01-0x04) | Sim (0x05-0x07) |
 |---|---|---|

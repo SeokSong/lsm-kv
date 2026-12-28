@@ -195,6 +195,9 @@ pub struct Comparison {
     pub line_distance: Option<Vec<f64>>,
     // the target's corners: the slowest point of each, m
     pub corners: Vec<f64>,
+    // [lat, lon] the map's meters count from (to_xy): the first point of the first sim lap.
+    // None: no sim lap, the map is in OpenF1's frame. the app puts the track's edges on it
+    pub map_origin: Option<[f64; 2]>,
 }
 
 pub fn compare(target: &LapInput, comparison: &LapInput) -> Result<Comparison, CompareError> {
@@ -273,6 +276,7 @@ pub fn compare(target: &LapInput, comparison: &LapInput) -> Result<Comparison, C
         segments,
         line_distance,
         corners,
+        map_origin: origin.map(|(lat, lon)| [lat, lon]),
         target: compared_lap(target, aligned_target, target_map),
         comparison: compared_lap(comparison, aligned_comparison, comparison_map),
         grid: grid::grid_for(length, STEP_M),

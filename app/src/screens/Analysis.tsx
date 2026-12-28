@@ -15,14 +15,44 @@ import {
   timeAtDistance,
   type Range,
 } from "../analysis";
+import { api } from "../api";
 import { Chart } from "../components/Chart";
 import { Inputs } from "../components/Inputs";
 import { MapView } from "../components/MapView";
 import { SegmentBar } from "../components/SegmentBar";
+import { stillBuilding } from "../edges";
 import { delta, deltaClass, lapTime } from "../format";
-import type { Comparison } from "../types";
+import type { Comparison, EdgesView } from "../types";
 
 const SPEEDS = [0.25, 0.5, 1, 2, 4];
+// how often to ask again while the track's edges are built, ms
+const EDGES_POLL = 1000;
+
+// the track's edges for the comparison's map. asks again every second while they're built
+function useEdges(c: Comparison): EdgesView | null {
+  const [view, setView] = useState<EdgesView | null>(null);
+  useEffect(() => {
+    setView(null);
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async () => {
+      try {
+        const next = await api.mapEdges(c.target.key, c.comparison.key, c.map_origin);
+        if (stopped) return;
+        setView(next);
+        if (stillBuilding(next)) timer = setTimeout(ask, EDGES_POLL);
+      } catch {
+        // no edges: the map keeps its band
+      }
+    };
+    ask();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [c]);
+  return view;
+}
 
 interface Props {
   comparison: Comparison;
@@ -45,6 +75,7 @@ export function Analysis({ comparison: c, targetTime, comparisonTime, lapPanel, 
   // the playback clock: the target's seconds into the lap
   const [clock, setClock] = useState(0);
 
+  const edges = useEdges(c);
   const specs = useMemo(() => chartSpecs(c), [c]);
   const range: Range = useMemo(() => segmentRange(c, segment), [c, segment]);
   const step = c.step_m;
@@ -161,7 +192,7 @@ export function Analysis({ comparison: c, targetTime, comparisonTime, lapPanel, 
 
       <div className="analysis-body">
         <div className="analysis-left">
-          <MapView comparison={c} range={range} targetAt={cursor * step} comparisonAt={otherAt} />
+          <MapView comparison={c} range={range} targetAt={cursor * step} comparisonAt={otherAt} edges={edges} />
           <Inputs comparison={c} at={cursor} otherAt={otherIndex} />
         </div>
         <div className="analysis-charts">

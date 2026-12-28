@@ -82,6 +82,8 @@ GitHub Actions ([md/BENCHMARKS.md](md/BENCHMARKS.md)).
   steering, turn radius, racing line distance, braking points
 - Fits the F1 car's line onto the sim track's map. The two sources use different coordinate
   systems
+- Draws the real track on the map: its edges and kerbs, measured from OpenStreetMap and free
+  aerial imagery by [track-edges](https://github.com/SeokSong/track-edges) after an import
 - Tauri 2 + React + TypeScript, with uPlot charts. A track map shows both cars, there's
   playback, and one cursor runs across every chart
 

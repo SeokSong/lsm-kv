@@ -12,6 +12,10 @@ lsm-kv = { workspace = true }
 racedata = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# edges.rs: track-edges builds the edges, ureq downloads for it, crc32fast checks stored values
+track-edges = { workspace = true }
+ureq = { workspace = true }
+crc32fast = { workspace = true }
 
 [dev-dependencies]
 racedata = { workspace = true, features = ["test-support"] }
