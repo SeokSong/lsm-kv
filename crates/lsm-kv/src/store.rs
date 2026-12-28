@@ -131,7 +131,9 @@ struct FlushFailure {
 struct Stats {
     stalls: AtomicU64,
     stall_nanos: AtomicU64,
+    wal_bytes: AtomicU64,
     flushes: AtomicU64,
+    flushed_bytes: AtomicU64,
     failed_flush_attempts: AtomicU64,
     ingests: AtomicU64,
     compactions: AtomicU64,
@@ -145,7 +147,11 @@ struct Stats {
 pub struct StoreStats {
     pub stalls: u64,
     pub stall_time: Duration,
+    // bytes appended to the WAL by puts and deletes
+    pub wal_bytes: u64,
     pub flushes: u64,
+    // SSTable bytes written by flushes
+    pub flushed_bytes: u64,
     pub failed_flush_attempts: u64,
     // committed bulk loads
     pub ingests: u64,
@@ -452,7 +458,9 @@ impl Store {
         StoreStats {
             stalls: stats.stalls.load(Ordering::Relaxed),
             stall_time: Duration::from_nanos(stats.stall_nanos.load(Ordering::Relaxed)),
+            wal_bytes: stats.wal_bytes.load(Ordering::Relaxed),
             flushes: stats.flushes.load(Ordering::Relaxed),
+            flushed_bytes: stats.flushed_bytes.load(Ordering::Relaxed),
             failed_flush_attempts: stats.failed_flush_attempts.load(Ordering::Relaxed),
             ingests: stats.ingests.load(Ordering::Relaxed),
             compactions: stats.compactions.load(Ordering::Relaxed),
@@ -513,7 +521,12 @@ impl Store {
 
         // WAL first: if the append fails the memtable is untouched
         match wal.writer.append(&record) {
-            Ok(()) => {}
+            Ok(()) => {
+                self.inner
+                    .stats
+                    .wal_bytes
+                    .fetch_add(wal::encoded_len(&record) as u64, Ordering::Relaxed);
+            }
             // the WAL writer refuses everything after a failed write or fsync, so the store does too
             Err(error @ (WalError::Io(_) | WalError::Failed)) => {
                 self.inner.mark_failed();
@@ -673,6 +686,9 @@ impl Inner {
         let mut state: MutexGuard<'_, State> = lock(&self.state).map_err(FlushFailure::fatal)?;
         // a flushed file has level 0 (SstMeta::new)
         if let Some(sst) = sst {
+            self.stats
+                .flushed_bytes
+                .fetch_add(sst.meta.file_size, Ordering::Relaxed);
             insert_sst(&mut state.levels, sst);
         }
         state

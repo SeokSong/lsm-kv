@@ -103,21 +103,29 @@
 
 ## Write amplification
 
-<!-- How will you measure it? -->
+- Stats (`StoreStats`): WAL bytes, flushed bytes, compaction bytes read / written, compactions, trivial moves
+- Write amplification = (WAL bytes + flushed bytes + compaction bytes written) / user bytes (keys + values)
 
-- Stats: bytes flushed, bytes written by compaction, compactions, trivial moves
-- Write amplification = (WAL bytes + flushed bytes + compaction bytes) / user bytes
-- Benchmark (PR 4e): the 2023 Belgian GP race from OpenF1 (session_key 9141), ingested with puts vs bulk load
+Measured Dec 27: the 2023 Belgian GP race from OpenF1 (session_key 9141), every driver, loaded into two new stores. 20 drivers, 5003 chunks, 17.7 MB of keys + values.
+
+- Puts: one put per chunk, in about the order the data comes in live (lap, sector, chunk, then every car's telemetry and position), 4 MiB memtable so it flushes and compacts, then `compact_now`
+- Bulk load: one per driver, the way the import does it
 
 | Measure | Puts | Bulk load |
 |---|---|---|
-| Total time | | |
-| fsyncs | | |
-| Bytes written / write amplification | | |
-| Files per level after | | |
-| Same answers for every key | | |
+| WAL fsyncs | 5003 (one per put) | 0 |
+| Bytes written | 51.4 MB: WAL 17.8 + flushes 16.8 + compaction 16.8 | 17.8 MB |
+| Write amplification | 2.91 | 1.00 |
+| Compactions | 1 (L0 -> L1 merge, 4 files) | 0 |
+| Files per level after, L0-L6 | 0, 2, 0, 0, 0, 0, 0 | 0, 0, 0, 0, 0, 0, 40 |
+| Same answers for every key | 5003 / 5003 | 5003 / 5003 |
+| Total time, Docker dev container | 0.6 s | 0.09 s |
 
-- Data: a script in `f1-data` exports the race from OpenF1 (free, no login) into key / value records. The file stays local, F1 data is never committed
+- Every byte reaches the disk about 3 times with puts: once in the WAL, once in the flush, once in the L0 -> L1 merge. A deeper store adds one rewrite per level the data moves through: what bulk load skips by going straight to L6
+- The puts' compaction merged everything into 2 files: one session, split at the namespace (telemetry, position)
+- Bulk load: 2 files per driver (telemetry, position), side by side in L6, nothing to compact
+- Time: the container's fsync is far faster than a real disk ([BENCHMARKS.md](BENCHMARKS.md)), so these times only compare CPU work. On the Mac a put's fsync is ~3 ms: the 5003 puts alone would be ~15 s, bulk load stays at a few fsyncs per file
+- Rerun: `cargo run --release -p racedata --example write_amp -- <new out dir> 9141` (downloads cached in `crates/racedata/data/openf1`, git ignored, one request every 3 s)
 
 ## Interface
 

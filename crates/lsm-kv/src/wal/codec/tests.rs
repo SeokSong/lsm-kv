@@ -483,3 +483,23 @@ fn decode_corrupt_in_range() {
 
     assert!(matches!(result, Ok(None)));
 }
+
+#[test]
+fn encoded_len_is_what_encode_writes() {
+    let put = Record {
+        seq: 7,
+        key: vec![0x01; 12],
+        op: Op::Put {
+            value: vec![0xAB; 2000],
+        },
+    };
+    let delete = Record {
+        seq: 8,
+        key: vec![0x01; 12],
+        op: Op::Delete,
+    };
+
+    assert_eq!(encoded_len(&put), encode(&put).unwrap().len());
+    assert_eq!(encoded_len(&put), 2030);
+    assert_eq!(encoded_len(&delete), encode(&delete).unwrap().len());
+}

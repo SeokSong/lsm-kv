@@ -461,6 +461,15 @@ fn flush_leaves_one_segment_and_the_sstables() {
 
     assert_eq!(store.sstable_count(), 4);
     assert_eq!(store.stats().flushes, 4);
+    let listed_bytes: u64 = store
+        .manifest()
+        .sstables
+        .iter()
+        .map(|sst| sst.file_size)
+        .sum();
+    assert_eq!(store.stats().flushed_bytes, listed_bytes);
+    // 10 puts: an 18-byte record header, a 12-byte key, a 100-byte value
+    assert_eq!(store.stats().wal_bytes, 10 * (18 + 12 + 100));
     assert_eq!(wal_count(dir.path()), 1);
     assert_eq!(sst_count(dir.path()), 4);
     assert_eq!(store.manifest().wal_segments, vec![store.active_segment()]);
